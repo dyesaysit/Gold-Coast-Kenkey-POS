@@ -71,6 +71,7 @@
 
     // First-run setup wizard
     elements.setupView = document.getElementById("setup-view");
+    elements.setupLicense = document.getElementById("setup-license");
     elements.setupBusinessName = document.getElementById("setup-business-name");
     elements.setupPin = document.getElementById("setup-pin");
     elements.setupPinConfirm = document.getElementById("setup-pin-confirm");
@@ -967,12 +968,20 @@
   }
 
   function completeSetup() {
+    var licenseKey = elements.setupLicense ? elements.setupLicense.value.trim() : "";
     var name = elements.setupBusinessName.value.trim();
     var pin = elements.setupPin.value.trim();
     var confirmPin = elements.setupPinConfirm.value.trim();
     var currencyCode = elements.setupCurrencyCode.value.trim();
     var currencySymbol = elements.setupCurrencySymbol.value.trim();
 
+    // License gate: the app is only set up with a valid key. Checked on-device
+    // (no server), so it works during installation with no internet.
+    if (!global.GCK.license || !global.GCK.license.isValid(licenseKey)) {
+      setSetupError("That license key is not valid. Check the key provided with your installation.");
+      if (elements.setupLicense) { elements.setupLicense.focus(); }
+      return;
+    }
     if (!name) { setSetupError("Enter your restaurant / business name."); return; }
     if (!/^[0-9]{4,6}$/.test(pin)) { setSetupError("Admin PIN must be 4–6 digits."); return; }
     if (pin !== confirmPin) { setSetupError("The two PINs do not match."); return; }
@@ -993,6 +1002,8 @@
       receiptPaperWidth: "80mm",
       dataVersion: 2,
       setupComplete: true,
+      // Record the key that activated this install (normalised, not secret).
+      licenseKey: global.GCK.license.normalize(licenseKey),
       // New installs start as takeaway; dine-in is enabled later in Settings so
       // first-run stays simple and reliable.
       serviceMode: "takeaway"
@@ -3836,6 +3847,7 @@
       // its own controls, first-run marker).
       serviceMode: oldSettings.serviceMode === "dinein" ? "dinein" : "takeaway",
       tax: oldSettings.tax,
+      licenseKey: oldSettings.licenseKey,
       setupComplete: oldSettings.setupComplete
     };
     if (!storage.saveSettings(settings)) { elements.settingsError.textContent = "Could not save settings."; return; }

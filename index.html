@@ -24,6 +24,11 @@
       <p class="login__prompt">A few details to get your business started.</p>
       <form class="setup-form" id="setup-form" novalidate>
         <label class="field">
+          <span class="field__label">License key</span>
+          <input class="field__input" id="setup-license" type="text" autocomplete="off" placeholder="XXXXX-XXXXX-XXXXX-XXXXX" spellcheck="false" />
+          <span class="field__note">Enter the license key provided with your installation.</span>
+        </label>
+        <label class="field">
           <span class="field__label">Restaurant / business name</span>
           <input class="field__input" id="setup-business-name" type="text" autocomplete="off" />
         </label>
@@ -896,6 +901,7 @@
   <script src="js/services/reports-service.js"></script>
   <script src="js/services/report-pdf-service.js"></script>
   <script src="js/services/auth-service.js"></script>
+  <script src="js/services/license-service.js"></script>
   <script src="js/services/receipt-reprint-service.js"></script>
   <script src="js/services/server-sync.js"></script>
   <script src="js/app.js"></script>
