@@ -322,6 +322,47 @@
           <p class="field__note" id="sf-tables-count"></p>
         </div>
       </section>
+      <section class="settings-backup" aria-labelledby="tax-settings-title">
+        <div>
+          <h3 class="settings-backup__title" id="tax-settings-title">Tax (VAT / levies)</h3>
+          <p class="manage__hint">Turn tax on only if your business is registered to charge it. You can add more than one tax (for example Ghana's VAT, NHIL and GETFund).</p>
+        </div>
+        <label class="settings-tables__toggle">
+          <input type="checkbox" id="sf-tax-enabled" />
+          <span>Charge tax on sales</span>
+        </label>
+        <div id="sf-tax-actions" hidden>
+          <div class="settings-tax__controls">
+            <label class="field">
+              <span class="field__label">Load a country preset</span>
+              <select class="field__input" id="sf-tax-preset">
+                <option value="custom">Choose a preset…</option>
+                <option value="ghana-2026">Ghana — VAT 15% + NHIL 2.5% + GETFund 2.5% (20%)</option>
+                <option value="ghana-single">Ghana — VAT 20% (single line)</option>
+                <option value="gambia">Gambia — VAT 15%</option>
+                <option value="nigeria">Nigeria — VAT 7.5%</option>
+                <option value="kenya">Kenya — VAT 16%</option>
+                <option value="south-africa">South Africa — VAT 15%</option>
+              </select>
+            </label>
+            <label class="field">
+              <span class="field__label">How prices are set</span>
+              <select class="field__input" id="sf-tax-inclusive">
+                <option value="exclusive">Tax is added to the price</option>
+                <option value="inclusive">Prices already include tax</option>
+              </select>
+            </label>
+          </div>
+          <div class="settings-tax__list-head">
+            <span class="field__label">Taxes charged</span>
+          </div>
+          <div id="sf-tax-components"></div>
+          <div class="settings-backup__actions">
+            <button class="btn btn--secondary" id="sf-tax-add" type="button">Add another tax</button>
+          </div>
+          <p class="field__note" id="sf-tax-summary"></p>
+        </div>
+      </section>
       <section class="settings-backup" aria-labelledby="backup-title">
         <div>
           <h3 class="settings-backup__title" id="backup-title">Backup &amp; Restore</h3>
@@ -384,6 +425,45 @@
           <section class="report-panel" aria-labelledby="products-sold-title"><h3 class="report-panel__title" id="products-sold-title">Products and meals sold</h3><div id="reports-products"></div></section>
           <section class="report-panel" aria-labelledby="low-stock-title"><h3 class="report-panel__title" id="low-stock-title">Low-stock products</h3><div id="reports-low-stock"></div></section>
         </div>
+      </article>
+    </section>
+
+    <section class="manage reports tax-report" id="tax-view" hidden aria-labelledby="tax-title">
+      <div class="manage__bar">
+        <h2 class="section-title" id="tax-title">Tax Report</h2>
+        <div class="page-header__actions reports__page-actions">
+          <button class="btn btn--primary" id="tax-print" type="button">Print report</button>
+          <button class="btn btn--secondary page-close" type="button">Close</button>
+        </div>
+      </div>
+      <p class="manage__hint" id="tax-disabled-note" hidden>Tax is currently turned off in Settings, so recent sales carry no tax. Figures below cover any period where tax was charged.</p>
+      <article class="reports__print-area" id="tax-print-area">
+        <header class="reports__print-header">
+          <h2 class="reports__business-name" id="tax-business-name"></h2>
+          <h3 class="reports__period-title" id="tax-period-title">Tax Report</h3>
+          <p class="reports__generated" id="tax-generated"></p>
+        </header>
+        <div class="reports__filters">
+          <label class="field reports__date-field"><span class="field__label">From date</span><input class="field__input" id="tax-from-native" type="date" /></label>
+          <label class="field reports__date-field"><span class="field__label">To date</span><input class="field__input" id="tax-to-native" type="date" /></label>
+          <button class="btn btn--accent" id="tax-apply" type="button">Apply dates</button>
+        </div>
+        <p class="modal__error reports__error" id="tax-error" role="alert"></p>
+        <div class="reports__metrics" aria-label="Tax totals">
+          <article class="report-card"><span class="report-card__label">Taxable sales (incl. tax)</span><strong class="report-card__value" id="tax-report-gross">0.00</strong></article>
+          <article class="report-card"><span class="report-card__label">Net of tax</span><strong class="report-card__value" id="tax-report-base">0.00</strong></article>
+          <article class="report-card"><span class="report-card__label">Tax collected</span><strong class="report-card__value" id="tax-report-total">0.00</strong></article>
+          <article class="report-card"><span class="report-card__label">Pricing basis</span><strong class="report-card__value report-card__value--sm" id="tax-report-mode">—</strong></article>
+        </div>
+        <p class="reports__generated" id="tax-report-count"></p>
+        <section class="report-panel" aria-labelledby="tax-breakdown-title">
+          <h3 class="report-panel__title" id="tax-breakdown-title">Tax due by type</h3>
+          <table class="tax-report__table">
+            <thead><tr><th scope="col">Tax</th><th scope="col">Rate</th><th scope="col" class="tax-report__num">Amount collected</th></tr></thead>
+            <tbody id="tax-report-body"></tbody>
+          </table>
+          <p class="report-panel__empty" id="tax-report-empty" hidden>No tax was charged in this period.</p>
+        </section>
       </article>
     </section>
 
@@ -684,9 +764,10 @@
           <span class="field__note">Leave blank for walk-in / dine-in orders.</span>
         </label>
         <div class="checkout__row" id="checkout-subtotal-row" hidden>
-          <span>Items</span>
+          <span id="checkout-subtotal-label">Items</span>
           <span id="checkout-subtotal">0.00</span>
         </div>
+        <div id="checkout-tax-rows" hidden></div>
         <div class="checkout__row" id="checkout-delivery-row" hidden>
           <span>Delivery fee</span>
           <span id="checkout-delivery-display">0.00</span>

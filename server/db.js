@@ -142,7 +142,8 @@ var SCHEMA = [
     "cashier_id TEXT REFERENCES cashiers(id), cashier_name TEXT, " +
     "subtotal REAL, discount REAL, total REAL, " +
     "payment_method TEXT, payment_amount_paid REAL, payment_change REAL, payment_reference TEXT, " +
-    "status TEXT, receipt_settings TEXT, table_id TEXT REFERENCES tables(id), table_name TEXT, delivery_fee REAL)",
+    "status TEXT, receipt_settings TEXT, table_id TEXT REFERENCES tables(id), table_name TEXT, delivery_fee REAL, " +
+    "tax_total REAL, tax_inclusive INTEGER, tax_base REAL, tax_breakdown TEXT)",
 
   "CREATE TABLE IF NOT EXISTS sale_items (" +
     "seq INTEGER PRIMARY KEY AUTOINCREMENT, sale_id TEXT REFERENCES sales(id), " +
@@ -211,6 +212,12 @@ function open(filePath) {
   }
   if (salesCols.indexOf("delivery_fee") === -1) {
     db.exec("ALTER TABLE sales ADD COLUMN delivery_fee REAL");
+  }
+  if (salesCols.indexOf("tax_total") === -1) {
+    db.exec("ALTER TABLE sales ADD COLUMN tax_total REAL");
+    db.exec("ALTER TABLE sales ADD COLUMN tax_inclusive INTEGER");
+    db.exec("ALTER TABLE sales ADD COLUMN tax_base REAL");
+    db.exec("ALTER TABLE sales ADD COLUMN tax_breakdown TEXT");
   }
 
   function transaction(work) {
@@ -355,6 +362,12 @@ function open(filePath) {
     if (r.status !== null) { sale.status = r.status; }
     if (r.table_id !== null || r.table_name !== null) { sale.table = { id: r.table_id, name: r.table_name }; }
     if (r.delivery_fee !== null) { sale.deliveryFee = r.delivery_fee; }
+    if (r.tax_total !== null) { sale.taxTotal = r.tax_total; }
+    if (r.tax_inclusive !== null) { sale.taxInclusive = r.tax_inclusive === 1; }
+    if (r.tax_base !== null) { sale.taxableBase = r.tax_base; }
+    if (r.tax_breakdown !== null) {
+      try { sale.taxLines = JSON.parse(r.tax_breakdown); } catch (e) { sale.taxLines = []; }
+    }
     return sale;
   }
 
@@ -448,7 +461,7 @@ function open(filePath) {
     var cashier = sale.cashier || null;
     var payment = sale.payment || null;
     var table = sale.table || null;
-    db.prepare("INSERT INTO sales (id, receipt_number, created_at, cashier_id, cashier_name, subtotal, discount, total, payment_method, payment_amount_paid, payment_change, payment_reference, status, receipt_settings, table_id, table_name, delivery_fee) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)")
+    db.prepare("INSERT INTO sales (id, receipt_number, created_at, cashier_id, cashier_name, subtotal, discount, total, payment_method, payment_amount_paid, payment_change, payment_reference, status, receipt_settings, table_id, table_name, delivery_fee, tax_total, tax_inclusive, tax_base, tax_breakdown) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)")
       .run(
         orNull(sale.id), orNull(sale.receiptNumber), orNull(sale.createdAt),
         cashier ? orNull(cashier.id) : null, cashier ? orNull(cashier.name) : null,
@@ -458,7 +471,11 @@ function open(filePath) {
         optField(sale, "status"),
         has(sale, "receiptSettings") && sale.receiptSettings ? JSON.stringify(sale.receiptSettings) : null,
         table ? orNull(table.id) : null, table ? orNull(table.name) : null,
-        optField(sale, "deliveryFee")
+        optField(sale, "deliveryFee"),
+        optField(sale, "taxTotal"),
+        has(sale, "taxInclusive") ? to01(sale.taxInclusive) : null,
+        optField(sale, "taxableBase"),
+        has(sale, "taxLines") && sale.taxLines ? JSON.stringify(sale.taxLines) : null
       );
     var insItem = db.prepare("INSERT INTO sale_items (sale_id, product_id, product_name, item_type, quantity, unit_price, line_total, track_inventory, details) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)");
     (sale.items || []).forEach(function (item) {

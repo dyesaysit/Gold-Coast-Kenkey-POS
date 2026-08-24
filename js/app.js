@@ -129,7 +129,9 @@
     elements.checkoutTotal = document.getElementById("checkout-total");
     elements.checkoutDeliveryFee = document.getElementById("checkout-delivery-fee");
     elements.checkoutSubtotalRow = document.getElementById("checkout-subtotal-row");
+    elements.checkoutSubtotalLabel = document.getElementById("checkout-subtotal-label");
     elements.checkoutSubtotal = document.getElementById("checkout-subtotal");
+    elements.checkoutTaxRows = document.getElementById("checkout-tax-rows");
     elements.checkoutDeliveryRow = document.getElementById("checkout-delivery-row");
     elements.checkoutDeliveryDisplay = document.getElementById("checkout-delivery-display");
     elements.payCash = document.getElementById("pay-cash");
@@ -207,6 +209,13 @@
     elements.tablesGenerate = document.getElementById("tables-generate");
     elements.tablesManage = document.getElementById("tables-manage");
     elements.tablesModal = document.getElementById("tables-modal");
+    elements.sfTaxEnabled = document.getElementById("sf-tax-enabled");
+    elements.sfTaxActions = document.getElementById("sf-tax-actions");
+    elements.sfTaxPreset = document.getElementById("sf-tax-preset");
+    elements.sfTaxInclusive = document.getElementById("sf-tax-inclusive");
+    elements.sfTaxComponents = document.getElementById("sf-tax-components");
+    elements.sfTaxAdd = document.getElementById("sf-tax-add");
+    elements.sfTaxSummary = document.getElementById("sf-tax-summary");
     elements.tablesOverlay = document.getElementById("tables-overlay");
     elements.tablesClose = document.getElementById("tables-close");
     elements.tablesEditorList = document.getElementById("tables-editor-list");
@@ -306,6 +315,26 @@
     elements.reportsBestSeller = document.getElementById("reports-best-seller");
     elements.reportsProducts = document.getElementById("reports-products");
     elements.reportsLowStock = document.getElementById("reports-low-stock");
+
+    elements.taxView = document.getElementById("tax-view");
+    elements.taxFromDate = document.getElementById("tax-from-date");
+    elements.taxToDate = document.getElementById("tax-to-date");
+    elements.taxFromNative = document.getElementById("tax-from-native");
+    elements.taxToNative = document.getElementById("tax-to-native");
+    elements.taxApply = document.getElementById("tax-apply");
+    elements.taxPrint = document.getElementById("tax-print");
+    elements.taxError = document.getElementById("tax-error");
+    elements.taxDisabledNote = document.getElementById("tax-disabled-note");
+    elements.taxPeriodTitle = document.getElementById("tax-period-title");
+    elements.taxGenerated = document.getElementById("tax-generated");
+    elements.taxBusinessName = document.getElementById("tax-business-name");
+    elements.taxReportGross = document.getElementById("tax-report-gross");
+    elements.taxReportBase = document.getElementById("tax-report-base");
+    elements.taxReportTotal = document.getElementById("tax-report-total");
+    elements.taxReportCount = document.getElementById("tax-report-count");
+    elements.taxReportMode = document.getElementById("tax-report-mode");
+    elements.taxReportBody = document.getElementById("tax-report-body");
+    elements.taxReportEmpty = document.getElementById("tax-report-empty");
 
     elements.salesHistoryView = document.getElementById("sales-history-view");
     elements.salesHistorySearch = document.getElementById("sales-history-search");
@@ -746,6 +775,7 @@
     elements.usersView.hidden = key !== "users";
     elements.settingsView.hidden = key !== "settings";
     elements.reportsView.hidden = key !== "reports";
+    elements.taxView.hidden = key !== "tax";
     elements.salesHistoryView.hidden = key !== "sales-history";
     // Live-refresh the Tables screen (server mode) so other devices' open tabs
     // appear within a few seconds; stop polling when leaving it.
@@ -765,6 +795,8 @@
       renderSettings();
     } else if (key === "reports") {
       renderReports();
+    } else if (key === "tax") {
+      renderTaxReport();
     } else if (key === "sales-history") {
       renderSalesHistory();
     }
@@ -1100,7 +1132,7 @@
       openCounterSale(); // POS = over-the-counter/takeaway sale (no table)
       return;
     }
-    if (item.key === "products" || item.key === "inventory" || item.key === "users" || item.key === "settings" || item.key === "reports" || item.key === "sales-history") {
+    if (item.key === "products" || item.key === "inventory" || item.key === "users" || item.key === "settings" || item.key === "reports" || item.key === "tax" || item.key === "sales-history") {
       // Nav is already role-filtered; this guard is defence in depth.
       if (currentUser && auth.canAccess(currentUser.role, item.key)) {
         showSection(item.key);
@@ -2012,6 +2044,10 @@
     // Dine-in tables (settings + editor)
     elements.sfDineinEnabled.addEventListener("change", toggleDineIn);
     elements.tablesGenerate.addEventListener("click", generateTables);
+    if (elements.sfTaxEnabled) { elements.sfTaxEnabled.addEventListener("change", toggleTax); }
+    if (elements.sfTaxInclusive) { elements.sfTaxInclusive.addEventListener("change", saveTaxConfig); }
+    if (elements.sfTaxPreset) { elements.sfTaxPreset.addEventListener("change", applyTaxPreset); }
+    if (elements.sfTaxAdd) { elements.sfTaxAdd.addEventListener("click", addTaxComponent); }
     elements.tablesManage.addEventListener("click", openTablesEditor);
     elements.tablesAdd.addEventListener("click", function () {
       elements.tablesEditorList.appendChild(buildTableEditRow(null));
@@ -2189,6 +2225,155 @@
     refreshTablesSettings();
     renderNav();
     showToast(isDineIn() ? "Dine-in enabled." : "Dine-in turned off.");
+  }
+
+  // --- Tax settings (admin) -----------------------------------------------
+
+  // Ready-made rates so an owner does not have to look them up. Ghana's 2026 VAT
+  // is three levies charged on the same base (VAT 15% + NHIL 2.5% + GETFund
+  // 2.5% = 20%); the single-line variant is the same 20% on one receipt line.
+  var TAX_PRESETS = {
+    "ghana-2026": { components: [{ name: "VAT", rate: 15 }, { name: "NHIL", rate: 2.5 }, { name: "GETFund", rate: 2.5 }] },
+    "ghana-single": { components: [{ name: "VAT (incl. levies)", rate: 20 }] },
+    "gambia": { components: [{ name: "VAT", rate: 15 }] },
+    "nigeria": { components: [{ name: "VAT", rate: 7.5 }] },
+    "kenya": { components: [{ name: "VAT", rate: 16 }] },
+    "south-africa": { components: [{ name: "VAT", rate: 15 }] }
+  };
+
+  function renderTaxSettings() {
+    var cfg = (state.settings && state.settings.tax) || {};
+    if (elements.sfTaxEnabled) { elements.sfTaxEnabled.checked = !!cfg.enabled; }
+    if (elements.sfTaxActions) { elements.sfTaxActions.hidden = !cfg.enabled; }
+    if (elements.sfTaxInclusive) { elements.sfTaxInclusive.value = cfg.inclusive ? "inclusive" : "exclusive"; }
+    if (elements.sfTaxPreset) { elements.sfTaxPreset.value = "custom"; }
+    renderTaxComponentRows(Array.isArray(cfg.components) ? cfg.components : []);
+    updateTaxSummary();
+  }
+
+  function renderTaxComponentRows(components) {
+    var box = elements.sfTaxComponents;
+    if (!box) { return; }
+    box.innerHTML = "";
+    if (components.length === 0) {
+      box.appendChild(buildTaxComponentRow({ name: "", rate: "" }));
+    } else {
+      components.forEach(function (c) { box.appendChild(buildTaxComponentRow(c)); });
+    }
+  }
+
+  function buildTaxComponentRow(component) {
+    var row = document.createElement("div");
+    row.className = "tax-comp-row";
+
+    var name = document.createElement("input");
+    name.type = "text";
+    name.className = "field__input tax-comp__name";
+    name.placeholder = "Tax name (e.g. VAT)";
+    name.value = component.name || "";
+    name.addEventListener("change", saveTaxConfig);
+
+    var rateWrap = document.createElement("div");
+    rateWrap.className = "tax-comp__rate-wrap";
+    var rate = document.createElement("input");
+    rate.type = "number";
+    rate.className = "field__input tax-comp__rate";
+    rate.min = "0";
+    rate.step = "0.01";
+    rate.placeholder = "0";
+    rate.value = (component.rate === 0 || component.rate) ? String(component.rate) : "";
+    rate.addEventListener("change", saveTaxConfig);
+    var pct = document.createElement("span");
+    pct.className = "tax-comp__pct";
+    pct.textContent = "%";
+    rateWrap.appendChild(rate);
+    rateWrap.appendChild(pct);
+
+    var remove = document.createElement("button");
+    remove.type = "button";
+    remove.className = "btn btn--danger btn--small tax-comp__remove";
+    remove.textContent = "Remove";
+    remove.addEventListener("click", function () {
+      row.parentNode.removeChild(row);
+      saveTaxConfig();
+    });
+
+    row.appendChild(name);
+    row.appendChild(rateWrap);
+    row.appendChild(remove);
+    return row;
+  }
+
+  function collectTaxConfig() {
+    var rows = elements.sfTaxComponents ? elements.sfTaxComponents.querySelectorAll(".tax-comp-row") : [];
+    var components = [];
+    for (var i = 0; i < rows.length; i++) {
+      var nm = rows[i].querySelector(".tax-comp__name");
+      var rt = rows[i].querySelector(".tax-comp__rate");
+      var name = nm ? nm.value.trim() : "";
+      var rate = rt ? Number(rt.value) : 0;
+      if (name && isFinite(rate) && rate > 0) {
+        components.push({ name: name, rate: rate, active: true });
+      }
+    }
+    return {
+      enabled: !!(elements.sfTaxEnabled && elements.sfTaxEnabled.checked),
+      inclusive: !!(elements.sfTaxInclusive && elements.sfTaxInclusive.value === "inclusive"),
+      components: components
+    };
+  }
+
+  function saveTaxConfig() {
+    if (!isAdmin()) { showToast("Admin access is required."); return; }
+    var settings = storage.getSettings() || {};
+    settings.tax = collectTaxConfig();
+    if (!storage.saveSettings(settings)) { showToast("Could not save tax settings."); return; }
+    state.settings = settings;
+    if (elements.sfTaxActions) { elements.sfTaxActions.hidden = !settings.tax.enabled; }
+    updateTaxSummary();
+  }
+
+  function applyTaxPreset() {
+    if (!isAdmin()) { return; }
+    var key = elements.sfTaxPreset ? elements.sfTaxPreset.value : "custom";
+    var preset = TAX_PRESETS[key];
+    if (!preset) { return; }
+    if (elements.sfTaxInclusive) { elements.sfTaxInclusive.value = "exclusive"; }
+    renderTaxComponentRows(preset.components.slice());
+    saveTaxConfig();
+    elements.sfTaxPreset.value = "custom";
+  }
+
+  function addTaxComponent() {
+    if (!isAdmin()) { showToast("Admin access is required."); return; }
+    if (elements.sfTaxComponents) {
+      elements.sfTaxComponents.appendChild(buildTaxComponentRow({ name: "", rate: "" }));
+    }
+  }
+
+  function toggleTax() {
+    if (!isAdmin()) { elements.sfTaxEnabled.checked = !!(state.settings && state.settings.tax && state.settings.tax.enabled); showToast("Admin access is required."); return; }
+    saveTaxConfig();
+    showToast(elements.sfTaxEnabled.checked ? "Tax enabled." : "Tax turned off.");
+  }
+
+  // A plain-language recap so the owner can see exactly what will be charged.
+  function updateTaxSummary() {
+    if (!elements.sfTaxSummary) { return; }
+    var cfg = (state.settings && state.settings.tax) || {};
+    if (!cfg.enabled) {
+      elements.sfTaxSummary.textContent = "Tax is off. Sales are charged with no tax.";
+      return;
+    }
+    var comps = pricing.activeTaxComponents(cfg.components);
+    if (comps.length === 0) {
+      elements.sfTaxSummary.textContent = "Tax is on but no rates are set. Add at least one tax with a rate above 0%.";
+      return;
+    }
+    var total = 0;
+    var parts = comps.map(function (c) { total += c.rate; return c.name + " " + formatRate(c.rate) + "%"; });
+    elements.sfTaxSummary.textContent = parts.join(" + ") + " = " + formatRate(total) + "% " +
+      (cfg.inclusive ? "(prices already include tax)" : "(added to the price)");
   }
 
   function openTablesEditor() {
@@ -2979,6 +3164,15 @@
     elements.reportsFromDate.addEventListener("keydown", applyReportDatesOnEnter);
     elements.reportsToDate.addEventListener("keydown", applyReportDatesOnEnter);
     window.addEventListener("afterprint", clearReportPrintMode);
+    bindTaxReportEvents();
+  }
+
+  function bindTaxReportEvents() {
+    if (!elements.taxApply) { return; }
+    elements.taxApply.addEventListener("click", renderTaxReport);
+    if (elements.taxPrint) { elements.taxPrint.addEventListener("click", printTaxReport); }
+    if (elements.taxFromNative) { elements.taxFromNative.addEventListener("change", renderTaxReport); }
+    if (elements.taxToNative) { elements.taxToNative.addEventListener("change", renderTaxReport); }
   }
 
   function bindReportCalendar(button, nativeInput, displayInput) {
@@ -3101,6 +3295,134 @@
   function clearReportPrintMode() {
     document.body.classList.remove("printing-report", "report-print-58", "report-print-80", "report-print-a4");
     document.body.classList.remove("printing-inventory", "inventory-print-58", "inventory-print-80", "inventory-print-a4");
+    document.body.classList.remove("printing-tax");
+  }
+
+  // --- Tax report (admin) --------------------------------------------------
+
+  function taxIsoDate(value) {
+    return /^\d{4}-\d{2}-\d{2}$/.test(value) ? value : "";
+  }
+
+  function pad2(n) { return (n < 10 ? "0" : "") + n; }
+
+  function setDefaultTaxDates() {
+    if (elements.taxFromNative.value && elements.taxToNative.value) { return; }
+    var now = new Date();
+    var first = new Date(now.getFullYear(), now.getMonth(), 1);
+    var fromKey = first.getFullYear() + "-" + pad2(first.getMonth() + 1) + "-01";
+    var toKey = now.getFullYear() + "-" + pad2(now.getMonth() + 1) + "-" + pad2(now.getDate());
+    elements.taxFromNative.value = fromKey;
+    elements.taxToNative.value = toKey;
+    if (elements.taxFromDate) { elements.taxFromDate.value = fromKey; }
+    if (elements.taxToDate) { elements.taxToDate.value = toKey; }
+  }
+
+  function renderTaxReport() {
+    if (!currentUser || !auth.canAccess(currentUser.role, "tax")) {
+      showToast("You do not have access to Tax.");
+      showSection("pos");
+      return;
+    }
+    setDefaultTaxDates();
+    var cfg = (state.settings && state.settings.tax) || {};
+    if (elements.taxDisabledNote) { elements.taxDisabledNote.hidden = !!cfg.enabled; }
+
+    var fromKey = taxIsoDate(elements.taxFromNative.value);
+    var toKey = taxIsoDate(elements.taxToNative.value);
+    if (!fromKey || !toKey) { elements.taxError.textContent = "Choose both dates."; return; }
+    if (fromKey > toKey) { elements.taxError.textContent = "From date cannot be later than To date."; return; }
+    elements.taxError.textContent = "";
+
+    var sales = storage.getSales().filter(function (s) {
+      if (s.status && s.status !== "completed") { return false; }
+      var day = String(s.createdAt || "").substring(0, 10);
+      return day >= fromKey && day <= toKey;
+    });
+
+    var totalSales = 0;      // every completed sale total in the period
+    var base = 0;            // taxable base (net of tax)
+    var taxTotal = 0;        // tax collected
+    var taxedCount = 0;      // number of taxed transactions
+    var byComp = {};
+    var order = [];
+    var anyInclusive = false;
+    var anyExclusive = false;
+
+    sales.forEach(function (s) {
+      totalSales = money.roundMoney(totalSales + (Number(s.total) || 0));
+      var lines = Array.isArray(s.taxLines) ? s.taxLines : [];
+      var stax = Number(s.taxTotal) || 0;
+      if (lines.length === 0 || stax <= 0) { return; }
+      taxedCount++;
+      taxTotal = money.roundMoney(taxTotal + stax);
+      base = money.roundMoney(base + (typeof s.taxableBase === "number" ? s.taxableBase : (Number(s.subtotal) || 0)));
+      if (s.taxInclusive) { anyInclusive = true; } else { anyExclusive = true; }
+      lines.forEach(function (l) {
+        var key = l.name + "@" + l.rate;
+        if (!byComp[key]) { byComp[key] = { name: l.name, rate: l.rate, amount: 0 }; order.push(key); }
+        byComp[key].amount = money.roundMoney(byComp[key].amount + (Number(l.amount) || 0));
+      });
+    });
+
+    var fromDisplay = taxDisplayDate(fromKey);
+    var toDisplay = taxDisplayDate(toKey);
+    elements.taxPeriodTitle.textContent = fromKey === toKey
+      ? "Tax Report — " + fromDisplay
+      : "Tax Report — " + fromDisplay + " to " + toDisplay;
+    elements.taxGenerated.textContent = "Generated: " + formatDateTime(new Date());
+    elements.taxBusinessName.textContent = (state.settings && state.settings.businessName) || "Tax Report";
+
+    elements.taxReportGross.textContent = money.formatMoney(money.roundMoney(base + taxTotal));
+    elements.taxReportBase.textContent = money.formatMoney(base);
+    elements.taxReportTotal.textContent = money.formatMoney(taxTotal);
+    elements.taxReportCount.textContent = taxedCount + (taxedCount === 1 ? " taxed sale" : " taxed sales") +
+      " of " + sales.length + " (" + money.formatMoney(totalSales) + " total sales)";
+    elements.taxReportMode.textContent = anyInclusive && anyExclusive ? "Mixed (inclusive & exclusive)"
+      : anyInclusive ? "Tax-inclusive prices"
+      : anyExclusive ? "Tax added to prices"
+      : (cfg.inclusive ? "Tax-inclusive prices" : "Tax added to prices");
+
+    var body = elements.taxReportBody;
+    body.innerHTML = "";
+    if (order.length === 0) {
+      elements.taxReportEmpty.hidden = false;
+    } else {
+      elements.taxReportEmpty.hidden = true;
+      order.forEach(function (key) {
+        var c = byComp[key];
+        var tr = document.createElement("tr");
+        tr.appendChild(taxCell(c.name));
+        tr.appendChild(taxCell(formatRate(c.rate) + "%"));
+        tr.appendChild(taxCell(money.formatMoney(c.amount), "num"));
+        body.appendChild(tr);
+      });
+      var totalRow = document.createElement("tr");
+      totalRow.className = "tax-report__total-row";
+      totalRow.appendChild(taxCell("Total tax due"));
+      totalRow.appendChild(taxCell(""));
+      totalRow.appendChild(taxCell(money.formatMoney(taxTotal), "num"));
+      body.appendChild(totalRow);
+    }
+  }
+
+  function taxCell(text, cls) {
+    var td = document.createElement("td");
+    if (cls === "num") { td.className = "tax-report__num"; }
+    td.textContent = text;
+    return td;
+  }
+
+  function taxDisplayDate(isoKey) {
+    var parts = isoKey.split("-");
+    if (parts.length !== 3) { return isoKey; }
+    return parts[2] + "-" + parts[1] + "-" + parts[0];
+  }
+
+  function printTaxReport() {
+    renderTaxReport();
+    document.body.classList.add("printing-tax");
+    window.print();
   }
 
   function renderReportRows(container, items, mapItem, emptyMessage) {
@@ -3345,6 +3667,7 @@
     resetBackupSelection();
     setSettingsLogo(settings.logo || "");
     refreshTablesSettings();
+    renderTaxSettings();
   }
 
   function resetBackupSelection() {
@@ -3509,8 +3832,10 @@
       receiptExtraInfo: elements.sfReceiptExtraInfo.value.trim(),
       receiptPaperWidth: elements.sfReceiptPaper.value === "58mm" ? "58mm" : "80mm",
       dataVersion: oldSettings.dataVersion || 2,
-      // Preserve flags managed elsewhere (the dine-in toggle, first-run marker).
+      // Preserve flags managed elsewhere (the dine-in toggle, tax config that has
+      // its own controls, first-run marker).
       serviceMode: oldSettings.serviceMode === "dinein" ? "dinein" : "takeaway",
+      tax: oldSettings.tax,
       setupComplete: oldSettings.setupComplete
     };
     if (!storage.saveSettings(settings)) { elements.settingsError.textContent = "Could not save settings."; return; }
@@ -3743,18 +4068,66 @@
     return (isFinite(v) && v > 0) ? money.roundMoney(v) : 0;
   }
 
-  function currentSaleTotal() {
-    var subtotal = pricing.calculateCartSubtotal(state.cart);
-    return money.roundMoney(pricing.calculateSaleTotal(subtotal, 0) + deliveryFee());
+  // Tax configuration in effect for a sale. Disabled -> no components, so
+  // calculateTax returns a zero charge and the checkout looks exactly as before.
+  function taxSettings() {
+    var s = (state.settings && state.settings.tax) || {};
+    return {
+      enabled: !!s.enabled,
+      inclusive: !!s.inclusive,
+      components: (s.enabled && Array.isArray(s.components)) ? s.components : []
+    };
   }
 
-  // Show the items/fee breakdown only when a delivery fee is entered.
+  // Tax breakdown for the current cart's goods subtotal (delivery is not taxed).
+  function computeSaleTax(subtotal) {
+    var t = taxSettings();
+    return pricing.calculateTax(subtotal, t.components, t.inclusive);
+  }
+
+  // Trim a rate like 2.5 -> "2.5" and 15 -> "15" for display.
+  function formatRate(rate) {
+    return String(Math.round((Number(rate) || 0) * 100) / 100);
+  }
+
+  function currentSaleTotal() {
+    var subtotal = pricing.calculateCartSubtotal(state.cart);
+    var tax = computeSaleTax(subtotal);
+    // Exclusive tax is added on top; inclusive tax already sits inside subtotal.
+    var goodsAndTax = tax.inclusive ? subtotal : money.roundMoney(subtotal + tax.taxTotal);
+    return money.roundMoney(goodsAndTax + deliveryFee());
+  }
+
+  // Show the items / tax / delivery breakdown whenever tax or a fee applies.
   function renderCheckoutTotals() {
+    var subtotal = pricing.calculateCartSubtotal(state.cart);
+    var tax = computeSaleTax(subtotal);
     var fee = deliveryFee();
+    var hasTax = tax.lines.length > 0 && tax.taxTotal > 0;
     var hasFee = fee > 0;
-    elements.checkoutSubtotalRow.hidden = !hasFee;
+    var showBreakdown = hasTax || hasFee;
+
+    elements.checkoutSubtotalRow.hidden = !showBreakdown;
+    elements.checkoutSubtotalLabel.textContent = tax.inclusive ? "Items (excl. tax)" : "Items";
+    // Inclusive: the "Items" line is the net base so base + tax = the shelf price.
+    elements.checkoutSubtotal.textContent = money.formatMoney(tax.inclusive ? tax.base : subtotal);
+
+    var box = elements.checkoutTaxRows;
+    box.innerHTML = "";
+    box.hidden = !hasTax;
+    tax.lines.forEach(function (line) {
+      var row = document.createElement("div");
+      row.className = "checkout__row checkout__row--tax";
+      var label = document.createElement("span");
+      label.textContent = line.name + " (" + formatRate(line.rate) + "%)" + (tax.inclusive ? " incl." : "");
+      var value = document.createElement("span");
+      value.textContent = money.formatMoney(line.amount);
+      row.appendChild(label);
+      row.appendChild(value);
+      box.appendChild(row);
+    });
+
     elements.checkoutDeliveryRow.hidden = !hasFee;
-    elements.checkoutSubtotal.textContent = money.formatMoney(pricing.calculateCartSubtotal(state.cart));
     elements.checkoutDeliveryDisplay.textContent = money.formatMoney(fee);
     elements.checkoutTotal.textContent = money.formatMoney(currentSaleTotal());
     if (checkoutMethod === "cash") { updateChange(); }
@@ -3866,15 +4239,23 @@
     isCompleting = true;
     elements.checkoutComplete.disabled = true;
 
+    var saleSubtotal = pricing.calculateCartSubtotal(state.cart);
+    var tax = computeSaleTax(saleSubtotal);
     var sale = {
       id: createId("sale"),
       receiptNumber: storage.generateReceiptNumber(),
       createdAt: new Date().toISOString(),
       cashier: currentUser ? { id: currentUser.id, name: currentUser.name } : null,
       items: JSON.parse(JSON.stringify(state.cart)), // snapshot of names/prices
-      subtotal: pricing.calculateCartSubtotal(state.cart),
+      subtotal: saleSubtotal,
       discount: 0,
       deliveryFee: fee,
+      // Tax snapshot: what was charged and how, so receipts and the tax report
+      // stay accurate even if the tax settings change later.
+      taxInclusive: tax.inclusive,
+      taxTotal: tax.taxTotal,
+      taxableBase: tax.base,
+      taxLines: tax.lines,
       total: total,
       payment: payment,
       receiptSettings: storage.createReceiptSettingsSnapshot(state.settings),
@@ -4085,12 +4466,29 @@
 
     var summary = document.createElement("section");
     summary.className = "receipt__summary";
-    // Break the total out when there's a delivery fee, so it's clear on the receipt.
-    if (sale.deliveryFee && sale.deliveryFee > 0) {
-      summary.appendChild(receiptLine("Items", money.formatMoney(sale.subtotal)));
-      summary.appendChild(receiptLine("Delivery fee", money.formatMoney(sale.deliveryFee)));
+    // Itemise the total whenever tax or a delivery fee applies, so the receipt
+    // stands up as a tax document.
+    var taxLines = Array.isArray(sale.taxLines) ? sale.taxLines : [];
+    var receiptTaxTotal = Number(sale.taxTotal) || 0;
+    var hasReceiptTax = taxLines.length > 0 && receiptTaxTotal > 0;
+    var hasReceiptFee = sale.deliveryFee && sale.deliveryFee > 0;
+    if (hasReceiptTax || hasReceiptFee) {
+      var itemsLabel = sale.taxInclusive ? "Items (excl. tax)" : "Items";
+      var itemsValue = sale.taxInclusive && typeof sale.taxableBase === "number" ? sale.taxableBase : sale.subtotal;
+      summary.appendChild(receiptLine(itemsLabel, money.formatMoney(itemsValue)));
+      for (var t = 0; t < taxLines.length; t++) {
+        var tl = taxLines[t];
+        var taxLabel = tl.name + " (" + formatRate(tl.rate) + "%)" + (sale.taxInclusive ? " incl." : "");
+        summary.appendChild(receiptLine(taxLabel, money.formatMoney(tl.amount)));
+      }
+      if (hasReceiptFee) {
+        summary.appendChild(receiptLine("Delivery fee", money.formatMoney(sale.deliveryFee)));
+      }
     }
     summary.appendChild(receiptLine("Total", money.formatMoney(sale.total), "receipt__line--total"));
+    if (hasReceiptTax && sale.taxInclusive) {
+      summary.appendChild(receiptLine("Total includes tax of", money.formatMoney(receiptTaxTotal), "receipt__line--note"));
+    }
     summary.appendChild(receiptLine("Payment method", sale.payment.method === "momo" ? "MoMo" : "Cash"));
 
     if (sale.payment.method === "cash") {

@@ -26,6 +26,7 @@
     { key: "inventory", label: "Inventory" },
     { key: "sales-history", label: "Sales History" },
     { key: "reports", label: "Reports" },
+    { key: "tax", label: "Tax" },
     { key: "users", label: "Users" },
     { key: "settings", label: "Settings" }
   ];
