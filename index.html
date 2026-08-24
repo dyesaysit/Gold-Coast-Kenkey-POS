@@ -55,18 +55,6 @@
           <span class="field__label">Address (optional)</span>
           <input class="field__input" id="setup-address" type="text" autocomplete="off" />
         </label>
-        <label class="field">
-          <span class="field__label">Service type</span>
-          <select class="field__input" id="setup-service-mode">
-            <option value="takeaway">Takeaway / counter (no tables)</option>
-            <option value="dinein">Dine-in (tables &amp; running tabs)</option>
-          </select>
-          <span class="field__note">Dine-in adds tables you can open a running bill on. You can change this later in Settings.</span>
-        </label>
-        <label class="field" id="setup-tables-field" hidden>
-          <span class="field__label">Number of tables</span>
-          <input class="field__input" id="setup-table-count" type="number" inputmode="numeric" min="1" max="200" value="8" />
-        </label>
         <div class="field">
           <span class="field__label">Logo (optional)</span>
           <div class="image-picker">
@@ -322,9 +310,16 @@
           <input type="checkbox" id="sf-dinein-enabled" />
           <span>Enable dine-in tables</span>
         </label>
-        <div class="settings-backup__actions" id="sf-tables-actions" hidden>
-          <button class="btn btn--secondary" id="tables-manage" type="button">Manage tables</button>
-          <span class="field__note" id="sf-tables-count"></span>
+        <div id="sf-tables-actions" hidden>
+          <label class="field settings-tables__count">
+            <span class="field__label">Number of tables</span>
+            <input class="field__input" id="sf-table-count" type="number" inputmode="numeric" min="1" max="200" />
+          </label>
+          <div class="settings-backup__actions">
+            <button class="btn btn--primary" id="tables-generate" type="button">Create tables</button>
+            <button class="btn btn--secondary" id="tables-manage" type="button">Rename / remove tables</button>
+          </div>
+          <p class="field__note" id="sf-tables-count"></p>
         </div>
       </section>
       <section class="settings-backup" aria-labelledby="backup-title">
@@ -682,6 +677,20 @@
       </header>
 
       <div class="modal__body">
+        <label class="field">
+          <span class="field__label">Delivery fee (optional)</span>
+          <input class="field__input" id="checkout-delivery-fee" type="number" min="0"
+                 step="0.01" inputmode="decimal" placeholder="0.00" />
+          <span class="field__note">Leave blank for walk-in / dine-in orders.</span>
+        </label>
+        <div class="checkout__row" id="checkout-subtotal-row" hidden>
+          <span>Items</span>
+          <span id="checkout-subtotal">0.00</span>
+        </div>
+        <div class="checkout__row" id="checkout-delivery-row" hidden>
+          <span>Delivery fee</span>
+          <span id="checkout-delivery-display">0.00</span>
+        </div>
         <div class="checkout__row checkout__row--total">
           <span>Total</span>
           <span id="checkout-total">0.00</span>

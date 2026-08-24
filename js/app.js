@@ -78,9 +78,6 @@
     elements.setupCurrencySymbol = document.getElementById("setup-currency-symbol");
     elements.setupPhone = document.getElementById("setup-phone");
     elements.setupAddress = document.getElementById("setup-address");
-    elements.setupServiceMode = document.getElementById("setup-service-mode");
-    elements.setupTablesField = document.getElementById("setup-tables-field");
-    elements.setupTableCount = document.getElementById("setup-table-count");
     elements.setupLogoPreview = document.getElementById("setup-logo-preview");
     elements.setupLogoFile = document.getElementById("setup-logo-file");
     elements.setupLogoChoose = document.getElementById("setup-logo-choose");
@@ -130,6 +127,11 @@
     elements.checkoutOverlay = document.getElementById("checkout-overlay");
     elements.checkoutClose = document.getElementById("checkout-close");
     elements.checkoutTotal = document.getElementById("checkout-total");
+    elements.checkoutDeliveryFee = document.getElementById("checkout-delivery-fee");
+    elements.checkoutSubtotalRow = document.getElementById("checkout-subtotal-row");
+    elements.checkoutSubtotal = document.getElementById("checkout-subtotal");
+    elements.checkoutDeliveryRow = document.getElementById("checkout-delivery-row");
+    elements.checkoutDeliveryDisplay = document.getElementById("checkout-delivery-display");
     elements.payCash = document.getElementById("pay-cash");
     elements.payMomo = document.getElementById("pay-momo");
     elements.cashFields = document.getElementById("cash-fields");
@@ -200,7 +202,9 @@
     elements.categorySave = document.getElementById("category-save");
     elements.sfDineinEnabled = document.getElementById("sf-dinein-enabled");
     elements.sfTablesActions = document.getElementById("sf-tables-actions");
+    elements.sfTableCount = document.getElementById("sf-table-count");
     elements.sfTablesCount = document.getElementById("sf-tables-count");
+    elements.tablesGenerate = document.getElementById("tables-generate");
     elements.tablesManage = document.getElementById("tables-manage");
     elements.tablesModal = document.getElementById("tables-modal");
     elements.tablesOverlay = document.getElementById("tables-overlay");
@@ -875,9 +879,6 @@
 
   function bindSetupEvents() {
     elements.setupSubmit.addEventListener("click", completeSetup);
-    elements.setupServiceMode.addEventListener("change", function () {
-      elements.setupTablesField.hidden = elements.setupServiceMode.value !== "dinein";
-    });
     elements.setupLogoChoose.addEventListener("click", function () { elements.setupLogoFile.click(); });
     elements.setupLogoRemove.addEventListener("click", function () { setSetupLogo(""); });
     elements.setupLogoFile.addEventListener("change", function (event) {
@@ -960,9 +961,10 @@
       receiptPaperWidth: "80mm",
       dataVersion: 2,
       setupComplete: true,
-      serviceMode: elements.setupServiceMode.value === "dinein" ? "dinein" : "takeaway"
+      // New installs start as takeaway; dine-in is enabled later in Settings so
+      // first-run stays simple and reliable.
+      serviceMode: "takeaway"
     };
-    var tables = settings.serviceMode === "dinein" ? buildTables(elements.setupTableCount.value) : [];
 
     var admin = { id: createId("user"), name: "Admin", pin: pin, role: "admin", active: true };
 
@@ -971,7 +973,7 @@
     if (global.GCK.data && global.GCK.data.isServerMode()) {
       var sample = buildSampleCatalogue();
       elements.setupSubmit.disabled = true;
-      global.GCK.data.setup({ settings: settings, admin: admin, categories: sample.categories, products: sample.products, tables: tables })
+      global.GCK.data.setup({ settings: settings, admin: admin, categories: sample.categories, products: sample.products })
         .then(function (res) {
           elements.setupSubmit.disabled = false;
           if (!res.ok) { setSetupError(res.message || "Setup could not be saved. Please try again."); return; }
@@ -985,13 +987,12 @@
     storage.saveSettings(settings);
     storage.saveCashiers([admin]);
     seedSampleCatalogue();
-    storage.saveTables(tables);
     storage.clearCurrentCart();
     auth.login(pin);
     finishSetup(settings, auth.getCurrentUser(), name);
   }
 
-  // Build "Table 1..N" for a dine-in setup (clamped to a sane range).
+  // Build "Table 1..N" default tables (clamped to a sane range).
   function buildTables(count) {
     var n = Math.max(1, Math.min(200, parseInt(count, 10) || 1));
     var tables = [];
@@ -2010,6 +2011,7 @@
 
     // Dine-in tables (settings + editor)
     elements.sfDineinEnabled.addEventListener("change", toggleDineIn);
+    elements.tablesGenerate.addEventListener("click", generateTables);
     elements.tablesManage.addEventListener("click", openTablesEditor);
     elements.tablesAdd.addEventListener("click", function () {
       elements.tablesEditorList.appendChild(buildTableEditRow(null));
@@ -2150,10 +2152,31 @@
     var enabled = isDineIn();
     if (elements.sfDineinEnabled) { elements.sfDineinEnabled.checked = enabled; }
     if (elements.sfTablesActions) { elements.sfTablesActions.hidden = !enabled; }
+    var n = storage.getTables().filter(function (t) { return t.active !== false; }).length;
+    if (elements.sfTableCount) { elements.sfTableCount.value = n > 0 ? n : 8; }
     if (elements.sfTablesCount) {
-      var n = storage.getTables().filter(function (t) { return t.active !== false; }).length;
-      elements.sfTablesCount.textContent = n + (n === 1 ? " table" : " tables");
+      elements.sfTablesCount.textContent = n > 0
+        ? ("You have " + n + (n === 1 ? " table." : " tables. Change the number and Create to regenerate, or Rename/remove for custom names."))
+        : "Set how many tables you have, then Create tables.";
     }
+  }
+
+  // Auto-generate Table 1..N from the number field (the quick way to lay out
+  // tables). Custom names come from "Rename / remove tables".
+  function generateTables() {
+    if (!isAdmin()) { showToast("Admin access is required."); return; }
+    var count = Math.max(1, Math.min(200, parseInt(elements.sfTableCount.value, 10) || 0));
+    if (!count) { showToast("Enter how many tables you have."); return; }
+    if (storage.getTableOrders().length > 0) { showToast("Settle the open tables before changing the layout."); return; }
+    var existing = storage.getTables();
+    if (existing.length > 0 &&
+        !global.confirm("Replace the current " + existing.length + " tables with " + count + " tables (Table 1–" + count + ")? Custom names will be lost.")) {
+      return;
+    }
+    storage.saveTables(buildTables(count));
+    state.tables = storage.getTables();
+    refreshTablesSettings();
+    showToast(count + (count === 1 ? " table" : " tables") + " ready.");
   }
 
   function toggleDineIn() {
@@ -3264,15 +3287,20 @@
     var name = elements.ufName.value.trim();
     var pin = elements.ufPin.value.trim();
     if (!name) { elements.userError.textContent = "Enter a name."; return; }
+    // A new user needs a PIN; editing needs one only if the field was filled in
+    // (blank = keep the current PIN).
     if ((!existing || pin) && !/^[0-9]{4,6}$/.test(pin)) {
       elements.userError.textContent = "PIN must contain 4–6 digits.";
       return;
     }
-    var finalPin = pin || (existing && String(existing.pin));
-    for (var j = 0; j < users.length; j++) {
-      if (users[j].id !== editingUserId && String(users[j].pin) === finalPin) {
-        elements.userError.textContent = "That PIN is already in use.";
-        return;
+    // Duplicate-PIN check only works with readable local PINs (in server mode
+    // PINs are hashed and never in the cache, so we cannot compare them here).
+    if (pin) {
+      for (var j = 0; j < users.length; j++) {
+        if (users[j].id !== editingUserId && users[j].pin != null && String(users[j].pin) === pin) {
+          elements.userError.textContent = "That PIN is already in use.";
+          return;
+        }
       }
     }
     if (existing && existing.id === currentUser.id && currentUser.role === "admin" && !elements.ufActive.checked) {
@@ -3286,10 +3314,14 @@
     var user = {
       id: editingUserId || createId("user"),
       name: name,
-      pin: finalPin,
       role: elements.ufRole.value,
       active: elements.ufActive.checked
     };
+    // Only send a PIN when one was typed. New PIN -> the server re-hashes it;
+    // blank on edit -> the server keeps the existing hash. In local mode, keep
+    // the existing plaintext PIN when editing without a change.
+    if (pin) { user.pin = pin; }
+    else if (existing && existing.pin != null) { user.pin = existing.pin; }
     if (!storage.saveCashier(user)) { elements.userError.textContent = "Could not save the user."; return; }
     closeUserForm();
     renderUsers();
@@ -3688,6 +3720,7 @@
     elements.payCash.addEventListener("click", function () { selectMethod("cash"); });
     elements.payMomo.addEventListener("click", function () { selectMethod("momo"); });
     elements.checkoutAmount.addEventListener("input", updateChange);
+    elements.checkoutDeliveryFee.addEventListener("input", renderCheckoutTotals);
     elements.checkoutComplete.addEventListener("click", completeCheckout);
     elements.checkoutCancel.addEventListener("click", closeCheckout);
     elements.checkoutClose.addEventListener("click", closeCheckout);
@@ -3703,9 +3736,28 @@
     });
   }
 
+  // Optional delivery fee typed at checkout (0 when blank/invalid). Added to the
+  // total for the sale where it applies; left blank for walk-in/dine-in.
+  function deliveryFee() {
+    var v = Number(elements.checkoutDeliveryFee.value);
+    return (isFinite(v) && v > 0) ? money.roundMoney(v) : 0;
+  }
+
   function currentSaleTotal() {
     var subtotal = pricing.calculateCartSubtotal(state.cart);
-    return pricing.calculateSaleTotal(subtotal, 0);
+    return money.roundMoney(pricing.calculateSaleTotal(subtotal, 0) + deliveryFee());
+  }
+
+  // Show the items/fee breakdown only when a delivery fee is entered.
+  function renderCheckoutTotals() {
+    var fee = deliveryFee();
+    var hasFee = fee > 0;
+    elements.checkoutSubtotalRow.hidden = !hasFee;
+    elements.checkoutDeliveryRow.hidden = !hasFee;
+    elements.checkoutSubtotal.textContent = money.formatMoney(pricing.calculateCartSubtotal(state.cart));
+    elements.checkoutDeliveryDisplay.textContent = money.formatMoney(fee);
+    elements.checkoutTotal.textContent = money.formatMoney(currentSaleTotal());
+    if (checkoutMethod === "cash") { updateChange(); }
   }
 
   function openCheckout() {
@@ -3717,9 +3769,10 @@
     elements.checkoutComplete.disabled = false;
     elements.checkoutAmount.value = "";
     elements.checkoutMomoRef.value = "";
+    elements.checkoutDeliveryFee.value = "";
     setCheckoutError("");
-    elements.checkoutTotal.textContent = money.formatMoney(currentSaleTotal());
     selectMethod("cash");
+    renderCheckoutTotals();
     elements.checkoutModal.hidden = false;
     elements.checkoutAmount.focus();
   }
@@ -3777,17 +3830,23 @@
       return;
     }
 
+    var fee = deliveryFee();
     var total = currentSaleTotal();
     var payment;
 
     if (checkoutMethod === "cash") {
-      // Requires amount received, rejects below total (shared validator).
+      // Requires amount received, rejects below total (shared validator), then
+      // re-checks against the total INCLUDING any delivery fee.
       var check = validation.validateCheckout(state.cart, elements.checkoutAmount.value);
       if (!check.valid) {
         setCheckoutError(check.message);
         return;
       }
       var amountPaid = money.roundMoney(Number(elements.checkoutAmount.value));
+      if (amountPaid < total) {
+        setCheckoutError("Amount received is less than the total (with delivery fee).");
+        return;
+      }
       payment = {
         method: "cash",
         amountPaid: amountPaid,
@@ -3815,6 +3874,7 @@
       items: JSON.parse(JSON.stringify(state.cart)), // snapshot of names/prices
       subtotal: pricing.calculateCartSubtotal(state.cart),
       discount: 0,
+      deliveryFee: fee,
       total: total,
       payment: payment,
       receiptSettings: storage.createReceiptSettingsSnapshot(state.settings),
@@ -4025,6 +4085,11 @@
 
     var summary = document.createElement("section");
     summary.className = "receipt__summary";
+    // Break the total out when there's a delivery fee, so it's clear on the receipt.
+    if (sale.deliveryFee && sale.deliveryFee > 0) {
+      summary.appendChild(receiptLine("Items", money.formatMoney(sale.subtotal)));
+      summary.appendChild(receiptLine("Delivery fee", money.formatMoney(sale.deliveryFee)));
+    }
     summary.appendChild(receiptLine("Total", money.formatMoney(sale.total), "receipt__line--total"));
     summary.appendChild(receiptLine("Payment method", sale.payment.method === "momo" ? "MoMo" : "Cash"));
 

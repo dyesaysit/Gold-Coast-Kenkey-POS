@@ -142,7 +142,7 @@ var SCHEMA = [
     "cashier_id TEXT REFERENCES cashiers(id), cashier_name TEXT, " +
     "subtotal REAL, discount REAL, total REAL, " +
     "payment_method TEXT, payment_amount_paid REAL, payment_change REAL, payment_reference TEXT, " +
-    "status TEXT, receipt_settings TEXT, table_id TEXT REFERENCES tables(id), table_name TEXT)",
+    "status TEXT, receipt_settings TEXT, table_id TEXT REFERENCES tables(id), table_name TEXT, delivery_fee REAL)",
 
   "CREATE TABLE IF NOT EXISTS sale_items (" +
     "seq INTEGER PRIMARY KEY AUTOINCREMENT, sale_id TEXT REFERENCES sales(id), " +
@@ -208,6 +208,9 @@ function open(filePath) {
   if (salesCols.indexOf("table_id") === -1) {
     db.exec("ALTER TABLE sales ADD COLUMN table_id TEXT");
     db.exec("ALTER TABLE sales ADD COLUMN table_name TEXT");
+  }
+  if (salesCols.indexOf("delivery_fee") === -1) {
+    db.exec("ALTER TABLE sales ADD COLUMN delivery_fee REAL");
   }
 
   function transaction(work) {
@@ -351,6 +354,7 @@ function open(filePath) {
     if (r.receipt_settings !== null) { sale.receiptSettings = JSON.parse(r.receipt_settings); }
     if (r.status !== null) { sale.status = r.status; }
     if (r.table_id !== null || r.table_name !== null) { sale.table = { id: r.table_id, name: r.table_name }; }
+    if (r.delivery_fee !== null) { sale.deliveryFee = r.delivery_fee; }
     return sale;
   }
 
@@ -444,7 +448,7 @@ function open(filePath) {
     var cashier = sale.cashier || null;
     var payment = sale.payment || null;
     var table = sale.table || null;
-    db.prepare("INSERT INTO sales (id, receipt_number, created_at, cashier_id, cashier_name, subtotal, discount, total, payment_method, payment_amount_paid, payment_change, payment_reference, status, receipt_settings, table_id, table_name) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)")
+    db.prepare("INSERT INTO sales (id, receipt_number, created_at, cashier_id, cashier_name, subtotal, discount, total, payment_method, payment_amount_paid, payment_change, payment_reference, status, receipt_settings, table_id, table_name, delivery_fee) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)")
       .run(
         orNull(sale.id), orNull(sale.receiptNumber), orNull(sale.createdAt),
         cashier ? orNull(cashier.id) : null, cashier ? orNull(cashier.name) : null,
@@ -453,7 +457,8 @@ function open(filePath) {
         payment ? orNull(payment.change) : null, payment ? optField(payment, "reference") : null,
         optField(sale, "status"),
         has(sale, "receiptSettings") && sale.receiptSettings ? JSON.stringify(sale.receiptSettings) : null,
-        table ? orNull(table.id) : null, table ? orNull(table.name) : null
+        table ? orNull(table.id) : null, table ? orNull(table.name) : null,
+        optField(sale, "deliveryFee")
       );
     var insItem = db.prepare("INSERT INTO sale_items (sale_id, product_id, product_name, item_type, quantity, unit_price, line_total, track_inventory, details) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)");
     (sale.items || []).forEach(function (item) {
@@ -588,6 +593,18 @@ function open(filePath) {
     });
   }
 
+  // First-run setup: create settings + admin + sample catalogue in ONE
+  // transaction, so a failure never leaves a half-created "already set up" state.
+  function setupFirstRun(payload) {
+    return transaction(function () {
+      writeSettings(payload.settings || {});
+      fillCashiers([payload.admin]);
+      fillCategories(Array.isArray(payload.categories) ? payload.categories : []);
+      fillInventoryProducts(Array.isArray(payload.products) ? payload.products : []);
+      return true;
+    });
+  }
+
   // --- seeding -----------------------------------------------------------
 
   function seedIfEmpty(seed) {
@@ -650,6 +667,13 @@ function open(filePath) {
     if (!validateBackupData(backup.data)) {
       return { ok: false, code: "wrong-schema", message: "The backup is missing required POS data." };
     }
+    // A backup carries menu/users/sales/settings. The dine-in floor config
+    // (serviceMode + tables) belongs to THIS venue, so an already-configured
+    // venue keeps its own — restoring a takeaway backup won't wipe its tables.
+    // A fresh venue (no tables) takes the backup's config instead.
+    var currentTables = readTables();
+    var currentMode = (readSettings() || {}).serviceMode || "takeaway";
+    var keepVenueConfig = currentTables.length > 0;
     try {
       transaction(function () {
         fillCategories(backup.data[KEYS.categories]);
@@ -660,9 +684,13 @@ function open(filePath) {
         fillPortions(backup.data[KEYS.portions]);
         fillInventoryProducts(backup.data[KEYS.inventoryProducts]);
         fillSales(backup.data[KEYS.sales]);
-        writeSettings(backup.data[KEYS.settings]);
-        // Tables (optional in older backups); clear any open tabs.
-        fillTables(Array.isArray(backup.data[KEYS.tables]) ? backup.data[KEYS.tables] : []);
+        var settingsToWrite = backup.data[KEYS.settings] || {};
+        if (keepVenueConfig) {
+          settingsToWrite = Object.assign({}, settingsToWrite, { serviceMode: currentMode });
+        }
+        writeSettings(settingsToWrite);
+        fillTables(keepVenueConfig ? currentTables
+          : (Array.isArray(backup.data[KEYS.tables]) ? backup.data[KEYS.tables] : []));
         fillTableOrders([]);
         return true;
       });
@@ -691,6 +719,7 @@ function open(filePath) {
     saveSettings: saveSettings,
     generateReceiptNumber: generateReceiptNumber,
     completeSale: completeSale,
+    setupFirstRun: setupFirstRun,
     seedIfEmpty: seedIfEmpty,
     exportBackup: exportBackup,
     importBackup: importBackup,

@@ -428,10 +428,23 @@
       }
     }
 
+    // The dine-in floor config (serviceMode + tables) belongs to THIS venue.
+    // A configured venue keeps its own across a restore (so restoring a takeaway
+    // backup won't wipe its tables); a fresh venue takes the backup's config.
+    var currentTables = readJson(KEYS.tables, []);
+    var currentMode = (readJson(KEYS.settings, {}) || {}).serviceMode || "takeaway";
+    var keepVenueConfig = Array.isArray(currentTables) && currentTables.length > 0;
+
     try {
       applyProductContract(data[KEYS.inventoryProducts], data[KEYS.menuItems]);
       // Older backups predate tables; default to an empty list so restore is safe.
       if (!Array.isArray(data[KEYS.tables])) { data[KEYS.tables] = []; }
+      if (keepVenueConfig) {
+        data[KEYS.tables] = currentTables;
+        if (data[KEYS.settings] && typeof data[KEYS.settings] === "object" && !Array.isArray(data[KEYS.settings])) {
+          data[KEYS.settings].serviceMode = currentMode;
+        }
+      }
       for (i = 0; i < BACKUP_KEYS.length; i++) {
         localStorage.setItem(BACKUP_KEYS[i], JSON.stringify(data[BACKUP_KEYS[i]]));
       }

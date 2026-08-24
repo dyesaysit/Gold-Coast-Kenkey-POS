@@ -214,15 +214,13 @@ function handleApi(req, res, urlPath) {
         return;
       }
       try {
-        store.saveSettings(v.settings);
-        store.replaceCollection("cashiers", [v.admin]);
-        store.replaceCollection("categories", Array.isArray(v.categories) ? v.categories : []);
-        store.replaceCollection("inventoryProducts", Array.isArray(v.products) ? v.products : []);
-        store.replaceCollection("tables", Array.isArray(v.tables) ? v.tables : []);
+        // One atomic transaction — no half-created state on failure.
+        store.setupFirstRun(v);
         var user = store.verifyLogin(String(v.admin.pin));
         if (!user) { sendJson(res, 500, { ok: false, error: "Setup failed." }); return; }
         sendJson(res, 200, { ok: true, token: issueToken(user), user: user });
       } catch (error) {
+        console.error("Setup failed:", error);
         sendJson(res, 500, { ok: false, error: "Setup could not be saved." });
       }
     });
