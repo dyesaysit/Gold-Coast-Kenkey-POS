@@ -286,6 +286,7 @@
     elements.sfReceiptFooter = document.getElementById("sf-receipt-footer");
     elements.sfReceiptExtraInfo = document.getElementById("sf-receipt-extra-info");
     elements.sfReceiptPaper = document.getElementById("sf-receipt-paper");
+    elements.sfTheme = document.getElementById("sf-theme");
     elements.settingsError = document.getElementById("settings-error");
     elements.backupExport = document.getElementById("backup-export");
     elements.backupFile = document.getElementById("backup-file");
@@ -507,7 +508,20 @@
     document.title = (name ? name + " · " : "") + "Point of Sale";
     renderLogo(elements.headerLogo, settings);
     renderLogo(elements.loginLogo, settings);
+    applyTheme(settings.theme);
     applyCurrencyLabels();
+  }
+
+  // Colour theme: sets a data-theme attribute the stylesheet keys off. Unknown
+  // or "warm" leaves the default (Kitchen Warm) tokens in place.
+  var THEMES = { warm: 1, green: 1, slate: 1 };
+  function applyTheme(theme) {
+    var name = THEMES[theme] ? theme : "warm";
+    if (name === "warm") {
+      document.documentElement.removeAttribute("data-theme");
+    } else {
+      document.documentElement.setAttribute("data-theme", name);
+    }
   }
 
   /** Put the settings currency symbol into static labels/placeholders so no
@@ -1144,6 +1158,7 @@
       receiptPaperWidth: "80mm",
       dataVersion: 2,
       setupComplete: true,
+      theme: "warm",
       // Licensed installs record the activating key (normalised, not secret).
       // Trial installs record when the 30-day clock started instead.
       licenseKey: licensed ? global.GCK.license.normalize(licenseKey) : "",
@@ -2208,6 +2223,17 @@
     // Dine-in tables (settings + editor)
     elements.sfDineinEnabled.addEventListener("change", toggleDineIn);
     elements.tablesGenerate.addEventListener("click", generateTables);
+    if (elements.sfTheme) {
+      elements.sfTheme.addEventListener("change", function () {
+        if (!isAdmin()) { elements.sfTheme.value = (state.settings && state.settings.theme) || "warm"; showToast("Admin access is required."); return; }
+        var settings = storage.getSettings() || {};
+        settings.theme = THEMES[elements.sfTheme.value] ? elements.sfTheme.value : "warm";
+        storage.saveSettings(settings);
+        state.settings = settings;
+        applyTheme(settings.theme);
+        showToast("Theme updated.");
+      });
+    }
     if (elements.sfTaxEnabled) { elements.sfTaxEnabled.addEventListener("change", toggleTax); }
     if (elements.sfTaxInclusive) { elements.sfTaxInclusive.addEventListener("change", saveTaxConfig); }
     if (elements.sfTaxPreset) { elements.sfTaxPreset.addEventListener("change", applyTaxPreset); }
@@ -3827,6 +3853,7 @@
     elements.sfReceiptFooter.value = settings.receiptFooterNote || "Thank you!";
     elements.sfReceiptExtraInfo.value = settings.receiptExtraInfo || "";
     elements.sfReceiptPaper.value = settings.receiptPaperWidth === "58mm" ? "58mm" : "80mm";
+    if (elements.sfTheme) { elements.sfTheme.value = THEMES[settings.theme] ? settings.theme : "warm"; }
     elements.settingsError.textContent = "";
     resetBackupSelection();
     setSettingsLogo(settings.logo || "");
@@ -4011,6 +4038,7 @@
       receiptFooterNote: elements.sfReceiptFooter.value.trim(),
       receiptExtraInfo: elements.sfReceiptExtraInfo.value.trim(),
       receiptPaperWidth: elements.sfReceiptPaper.value === "58mm" ? "58mm" : "80mm",
+      theme: (elements.sfTheme && THEMES[elements.sfTheme.value]) ? elements.sfTheme.value : "warm",
       dataVersion: oldSettings.dataVersion || 2,
       // Preserve flags managed elsewhere (the dine-in toggle, tax config that has
       // its own controls, first-run marker).

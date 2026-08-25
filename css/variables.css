@@ -5,30 +5,32 @@
  * hard-code its own colours (AGENTS.md UI rule 2).
  */
 :root {
-  /* Approved colour palette */
-  --color-primary-dark: #14532d;
-  --color-primary: #15803d;
-  --color-accent: #d4a017;
-  --color-background: #fff8e7;
-  --color-surface: #ffffff;
-  --color-text: #1f2937;
-  --color-text-muted: #6b7280;
-  --color-border: #e5e7eb;
-  --color-danger: #dc2626;
-  --color-warning: #d97706;
-  --color-success: #16a34a;
+  /* Warm, appetising "foody" palette: paprika + mustard + cream, with warm
+     browns for text. Chosen to feel human and kitchen-y, not tech/AI. Danger
+     is a distinct berry red so it never reads the same as the paprika primary. */
+  --color-primary-dark: #8f2d17;   /* deep roasted brick */
+  --color-primary: #c0492b;        /* paprika / tomato — main brand + actions */
+  --color-accent: #e0a52e;         /* mustard gold */
+  --color-background: #fbf4e9;      /* warm cream */
+  --color-surface: #fffdf9;        /* warm white */
+  --color-text: #2e2620;           /* warm dark brown */
+  --color-text-muted: #857a6c;     /* warm grey-brown */
+  --color-border: #ece2d2;         /* warm hairline */
+  --color-danger: #a01f3c;         /* berry red — clearly not the paprika primary */
+  --color-warning: #c67c14;        /* warm amber */
+  --color-success: #4e7d3a;        /* herb / olive green */
 
-  /* Derived tints for active / hover / status surfaces (premium polish) */
-  --color-primary-soft: #e9f5ec;   /* light green fill for active/success states */
-  --color-accent-soft: #fbf3d9;    /* restrained gold tint */
-  --color-danger-soft: #fdecec;
-  --color-warning-soft: #fdf1df;
-  --color-surface-alt: #faf9f4;    /* subtle off-white for headers / footers */
-  --color-surface-muted: #f3f4f2;  /* table header / muted surface fill */
-  --color-border-strong: #d8dce1;  /* slightly stronger divider */
+  /* Derived tints for active / hover / status surfaces */
+  --color-primary-soft: #f7e6de;   /* soft peach fill for active/hover */
+  --color-accent-soft: #f8edd2;    /* restrained mustard tint */
+  --color-danger-soft: #f7e2e8;
+  --color-warning-soft: #f8ecd6;
+  --color-surface-alt: #f7f0e2;    /* subtle warm off-white for headers/footers */
+  --color-surface-muted: #efe6d5;  /* table header / muted surface fill */
+  --color-border-strong: #dccdb6;  /* slightly stronger warm divider */
 
-  /* Typography */
-  --font-family: Arial, Helvetica, sans-serif;
+  /* Typography — classic system UI (Windows-first), no web/AI-styled fonts */
+  --font-family: "Segoe UI", Tahoma, Arial, Helvetica, sans-serif;
   --font-page-title: 28px;
   --font-section-title: 22px;
   --font-tile-title: 18px;
@@ -44,11 +46,12 @@
   --space-lg: 24px;
   --space-xl: 32px;
 
-  /* Shape */
-  --radius-sm: 8px;
-  --radius-md: 12px;
-  --radius-lg: 16px;
-  --radius-pill: 999px;
+  /* Shape — restrained, classic corners (not the large soft radii that read as
+     "modern app"). Kept small so controls look like conventional software. */
+  --radius-sm: 2px;
+  --radius-md: 3px;
+  --radius-lg: 4px;
+  --radius-pill: 3px;
 
   /* Minimum touch target (UI-GUIDELINES.md section 8) */
   --touch-target: 44px;
@@ -56,12 +59,64 @@
   /* Width of the desktop cart sidebar */
   --cart-width: 360px;
 
-  /* Soft, professional elevation scale */
-  --shadow-tile: 0 1px 2px rgba(16, 24, 40, 0.06);
-  --shadow-panel: 0 4px 12px rgba(16, 24, 40, 0.08);
-  --shadow-hover: 0 6px 16px rgba(16, 24, 40, 0.12);
-  --shadow-lg: 0 12px 28px rgba(16, 24, 40, 0.14);
+  /* Flat, classic elevation: hairline borders do the work, not soft glows.
+     Panels/tiles sit flush; only overlays (modals) get a small hard shadow. */
+  --shadow-tile: none;
+  --shadow-panel: none;
+  --shadow-hover: none;
+  --shadow-lg: 0 2px 8px rgba(0, 0, 0, 0.25);
 
   /* Standard subtle transition (respect prefers-reduced-motion in components) */
   --transition-fast: 150ms ease;
+}
+
+/*
+ * Themes. Only the colour tokens change; the flat shapes, spacing and system
+ * font stay the same across all three so every theme still reads as classic,
+ * businesslike software. The default (no attribute, or "warm") is Kitchen Warm
+ * above. Switch from Settings > Appearance.
+ */
+
+/* Heritage Green — the Gold Coast green + gold, warmed slightly. */
+:root[data-theme="green"] {
+  --color-primary-dark: #14532d;
+  --color-primary: #217a3e;
+  --color-accent: #d99e1f;
+  --color-background: #f6f4ea;
+  --color-surface: #ffffff;
+  --color-text: #23291f;
+  --color-text-muted: #6f7568;
+  --color-border: #e3e6da;
+  --color-danger: #b3261e;
+  --color-warning: #c67c14;
+  --color-success: #217a3e;
+  --color-primary-soft: #e6f0e6;
+  --color-accent-soft: #f6ecd0;
+  --color-danger-soft: #f7e3e1;
+  --color-warning-soft: #f8ecd6;
+  --color-surface-alt: #f2f3e9;
+  --color-surface-muted: #eaece0;
+  --color-border-strong: #cfd6c4;
+}
+
+/* Slate — neutral steel-blue + grey, plain corporate look. */
+:root[data-theme="slate"] {
+  --color-primary-dark: #1f3a5f;
+  --color-primary: #2f5d8c;
+  --color-accent: #b7791f;
+  --color-background: #f1f3f5;
+  --color-surface: #ffffff;
+  --color-text: #1f2430;
+  --color-text-muted: #667085;
+  --color-border: #dfe3e8;
+  --color-danger: #b3261e;
+  --color-warning: #b7791f;
+  --color-success: #2f7d4f;
+  --color-primary-soft: #e4edf6;
+  --color-accent-soft: #f3ead6;
+  --color-danger-soft: #f6e3e2;
+  --color-warning-soft: #f4ecdb;
+  --color-surface-alt: #f6f7f9;
+  --color-surface-muted: #eceef1;
+  --color-border-strong: #c5ccd4;
 }
