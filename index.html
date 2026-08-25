@@ -17,6 +17,23 @@
   <link rel="stylesheet" href="css/responsive.css" />
 </head>
 <body>
+  <!-- Trial countdown, shown on login/POS while a free trial is running. -->
+  <div class="trial-banner" id="trial-banner" role="status" hidden></div>
+
+  <!-- LICENSE GATE: shown when a free trial has ended and no key is on file. -->
+  <section class="login license-gate" id="license-gate" hidden aria-label="License required">
+    <div class="login__card">
+      <h1 class="login__business">Your free trial has ended</h1>
+      <p class="login__prompt">Enter your license key to continue using Chop Chop POS. Your data is safe and will still be here.</p>
+      <label class="field">
+        <span class="field__label">License key</span>
+        <input class="field__input" id="lg-key" type="text" autocomplete="off" placeholder="XXXXX-XXXXX-XXXXX-XXXXX" spellcheck="false" />
+      </label>
+      <p class="login__error" id="lg-error" role="alert"></p>
+      <button class="btn btn--primary btn--block" id="lg-activate" type="button">Activate</button>
+    </div>
+  </section>
+
   <!-- FIRST-RUN SETUP: shown once, before any account/settings exist. -->
   <section class="login setup-view" id="setup-view" hidden aria-label="First-time setup">
     <div class="login__card setup-card">
@@ -24,9 +41,9 @@
       <p class="login__prompt">A few details to get your business started.</p>
       <form class="setup-form" id="setup-form" novalidate>
         <label class="field">
-          <span class="field__label">License key</span>
+          <span class="field__label">License key <span class="field__optional">(optional)</span></span>
           <input class="field__input" id="setup-license" type="text" autocomplete="off" placeholder="XXXXX-XXXXX-XXXXX-XXXXX" spellcheck="false" />
-          <span class="field__note">Enter the license key provided with your installation.</span>
+          <span class="field__note">Enter your license key to activate, or leave blank to start a 30-day free trial.</span>
         </label>
         <label class="field">
           <span class="field__label">Restaurant / business name</span>
@@ -366,6 +383,21 @@
             <button class="btn btn--secondary" id="sf-tax-add" type="button">Add another tax</button>
           </div>
           <p class="field__note" id="sf-tax-summary"></p>
+        </div>
+      </section>
+      <section class="settings-backup" aria-labelledby="license-settings-title">
+        <div>
+          <h3 class="settings-backup__title" id="license-settings-title">License</h3>
+          <p class="manage__hint" id="sf-license-status">—</p>
+        </div>
+        <div id="sf-license-row" class="settings-tables__count-row">
+          <label class="field settings-tables__count">
+            <span class="field__label">License key</span>
+            <input class="field__input" id="sf-license-key" type="text" autocomplete="off" placeholder="XXXXX-XXXXX-XXXXX-XXXXX" spellcheck="false" />
+          </label>
+          <div class="settings-backup__actions">
+            <button class="btn btn--primary" id="sf-license-activate" type="button">Activate license</button>
+          </div>
         </div>
       </section>
       <section class="settings-backup" aria-labelledby="backup-title">

@@ -84,6 +84,15 @@
     elements.setupLogoChoose = document.getElementById("setup-logo-choose");
     elements.setupLogoRemove = document.getElementById("setup-logo-remove");
     elements.setupError = document.getElementById("setup-error");
+    elements.trialBanner = document.getElementById("trial-banner");
+    elements.licenseGate = document.getElementById("license-gate");
+    elements.lgKey = document.getElementById("lg-key");
+    elements.lgActivate = document.getElementById("lg-activate");
+    elements.lgError = document.getElementById("lg-error");
+    elements.sfLicenseStatus = document.getElementById("sf-license-status");
+    elements.sfLicenseRow = document.getElementById("sf-license-row");
+    elements.sfLicenseKey = document.getElementById("sf-license-key");
+    elements.sfLicenseActivate = document.getElementById("sf-license-activate");
     elements.setupSubmit = document.getElementById("setup-submit");
     // Currency labels driven from settings
     elements.pfPriceLabel = document.getElementById("pf-price-label");
@@ -887,6 +896,116 @@
     clearPin();
   }
 
+  // --- Licensing / free trial ---------------------------------------------
+
+  // Where this install stands: fully licensed (a valid key was entered), on a
+  // 30-day trial, that trial expired, or unknown (pre-setup / legacy install).
+  function currentLicenseState() {
+    // Desktop/server mode: the server's signed anchor is authoritative and can't
+    // be reset by editing local data. Fall back to "licensed" only when the
+    // status is genuinely unknown, so we never lock a paying customer out.
+    var data = global.GCK.data;
+    if (data && data.isServerMode && data.isServerMode()) {
+      var info = data.getLicense && data.getLicense();
+      if (info && info.status) {
+        return { status: info.status, daysLeft: info.daysLeft, tampered: !!info.tampered };
+      }
+      return { status: "licensed" };
+    }
+    // Local/browser mode: trial state lives in settings (softer, but this is not
+    // the packaged product — the desktop app enforces it on the server).
+    var s = state.settings || storage.getSettings() || {};
+    var lic = global.GCK.license;
+    if (!lic) { return { status: "licensed" }; }
+    if (s.licenseKey && lic.isValid(s.licenseKey)) { return { status: "licensed" }; }
+    if (s.trialStartedAt) {
+      var t = lic.trialInfo(s.trialStartedAt, new Date().toISOString(), s.licenseLastSeen);
+      return { status: t.expired ? "expired" : "trial", daysLeft: t.daysLeft, tampered: t.tampered };
+    }
+    return { status: "none" };
+  }
+
+  // Unified activation: server mode validates + stores the key server-side;
+  // local mode writes it to settings. Resolves to true on success.
+  function activateLicense(key) {
+    var data = global.GCK.data;
+    if (data && data.isServerMode && data.isServerMode() && data.activate) {
+      return data.activate(key).then(function (r) { return !!r.ok; });
+    }
+    return global.Promise.resolve(activateLicenseKey(key));
+  }
+
+  // Record that the app ran now, so the trial's clock-rollback check has a fresh
+  // baseline. Only writes when the timestamp actually moves forward.
+  function touchLicenseSeen() {
+    var s = storage.getSettings();
+    if (!s || !s.trialStartedAt) { return; }
+    var now = new Date().toISOString();
+    if (!s.licenseLastSeen || now > s.licenseLastSeen) {
+      s.licenseLastSeen = now;
+      storage.saveSettings(s);
+      if (state.settings) { state.settings.licenseLastSeen = now; }
+    }
+  }
+
+  function activateLicenseKey(key) {
+    var lic = global.GCK.license;
+    if (!lic || !lic.isValid(key)) { return false; }
+    var s = storage.getSettings() || {};
+    s.licenseKey = lic.normalize(key);
+    storage.saveSettings(s);
+    state.settings = storage.getSettings();
+    return true;
+  }
+
+  function showLicenseGate() {
+    elements.setupView.hidden = true;
+    elements.loginView.hidden = true;
+    elements.posView.hidden = true;
+    if (elements.licenseGate) {
+      elements.licenseGate.hidden = false;
+      elements.lgError.textContent = "";
+      elements.lgKey.value = "";
+      elements.lgKey.focus();
+    }
+  }
+
+  function submitLicenseGate() {
+    var key = elements.lgKey.value.trim();
+    elements.lgError.textContent = "";
+    activateLicense(key).then(function (ok) {
+      if (!ok) {
+        elements.lgError.textContent = "That license key is not valid. Check the key you were given.";
+        return;
+      }
+      // Server mode skipped the data load while expired; reload so the now-
+      // licensed session hydrates and enters normally. Local mode already has
+      // its data, so continue in place.
+      if (global.GCK.data && global.GCK.data.isServerMode && global.GCK.data.isServerMode()) {
+        global.location.reload();
+        return;
+      }
+      elements.licenseGate.hidden = true;
+      showToast("License activated. Thank you!");
+      enterApp();
+    });
+  }
+
+  // The trial countdown bar, shown on the login and POS screens while a trial is
+  // running so the operator always knows how long is left.
+  function renderTrialBanner() {
+    if (!elements.trialBanner) { return; }
+    var st = currentLicenseState();
+    if (st.status === "trial") {
+      elements.trialBanner.hidden = false;
+      elements.trialBanner.textContent = st.daysLeft <= 1
+        ? "Free trial — last day. Enter your license key in Settings to keep using the app."
+        : ("Free trial — " + st.daysLeft + " days left. Enter your license key in Settings to activate.");
+    } else {
+      elements.trialBanner.hidden = true;
+    }
+  }
+
   // --- First-run setup wizard ---------------------------------------------
   // Shown once, before any account exists. Collects branding + admin PIN and
   // seeds a small sample catalogue so a new business can start immediately.
@@ -912,6 +1031,24 @@
 
   function bindSetupEvents() {
     elements.setupSubmit.addEventListener("click", completeSetup);
+    if (elements.lgActivate) { elements.lgActivate.addEventListener("click", submitLicenseGate); }
+    if (elements.lgKey) {
+      elements.lgKey.addEventListener("keydown", function (event) {
+        if (event.key === "Enter") { submitLicenseGate(); }
+      });
+    }
+    if (elements.sfLicenseActivate) {
+      elements.sfLicenseActivate.addEventListener("click", function () {
+        if (!isAdmin()) { showToast("Admin access is required."); return; }
+        var key = elements.sfLicenseKey.value.trim();
+        activateLicense(key).then(function (ok) {
+          if (!ok) { showToast("That license key is not valid."); return; }
+          showToast("License activated. Thank you!");
+          renderLicenseSettings();
+          renderTrialBanner();
+        });
+      });
+    }
     elements.setupLogoChoose.addEventListener("click", function () { elements.setupLogoFile.click(); });
     elements.setupLogoRemove.addEventListener("click", function () { setSetupLogo(""); });
     elements.setupLogoFile.addEventListener("change", function (event) {
@@ -975,12 +1112,17 @@
     var currencyCode = elements.setupCurrencyCode.value.trim();
     var currencySymbol = elements.setupCurrencySymbol.value.trim();
 
-    // License gate: the app is only set up with a valid key. Checked on-device
-    // (no server), so it works during installation with no internet.
-    if (!global.GCK.license || !global.GCK.license.isValid(licenseKey)) {
-      setSetupError("That license key is not valid. Check the key provided with your installation.");
-      if (elements.setupLicense) { elements.setupLicense.focus(); }
-      return;
+    // License gate: a key activates the app permanently; leaving it blank starts
+    // a 30-day free trial. A typed-but-wrong key is rejected. All on-device, so
+    // it works during installation with no internet.
+    var licensed = false;
+    if (licenseKey) {
+      if (!global.GCK.license || !global.GCK.license.isValid(licenseKey)) {
+        setSetupError("That license key is not valid. Leave it blank to start a 30-day free trial, or check the key provided with your installation.");
+        if (elements.setupLicense) { elements.setupLicense.focus(); }
+        return;
+      }
+      licensed = true;
     }
     if (!name) { setSetupError("Enter your restaurant / business name."); return; }
     if (!/^[0-9]{4,6}$/.test(pin)) { setSetupError("Admin PIN must be 4–6 digits."); return; }
@@ -1002,8 +1144,11 @@
       receiptPaperWidth: "80mm",
       dataVersion: 2,
       setupComplete: true,
-      // Record the key that activated this install (normalised, not secret).
-      licenseKey: global.GCK.license.normalize(licenseKey),
+      // Licensed installs record the activating key (normalised, not secret).
+      // Trial installs record when the 30-day clock started instead.
+      licenseKey: licensed ? global.GCK.license.normalize(licenseKey) : "",
+      trialStartedAt: licensed ? "" : new Date().toISOString(),
+      licenseLastSeen: new Date().toISOString(),
       // New installs start as takeaway; dine-in is enabled later in Settings so
       // first-run stays simple and reliable.
       serviceMode: "takeaway"
@@ -1057,6 +1202,14 @@
     if (user) { storage.saveSession(user); }
     elements.setupView.hidden = true;
     showPos();
+    // Refresh the license cache so the banner reflects the choice just made
+    // (key entered = licensed, blank = trial), then render it.
+    var data = global.GCK.data;
+    if (data && data.isServerMode && data.isServerMode() && data.refreshLicense) {
+      data.refreshLicense().then(renderTrialBanner);
+    } else {
+      renderTrialBanner();
+    }
     showToast("Setup complete. Welcome, " + businessName + "!");
   }
 
@@ -3679,6 +3832,22 @@
     setSettingsLogo(settings.logo || "");
     refreshTablesSettings();
     renderTaxSettings();
+    renderLicenseSettings();
+  }
+
+  // Settings > License: show the current status and let a trial user activate a
+  // key they were given after buying (converts the trial to a full license).
+  function renderLicenseSettings() {
+    if (!elements.sfLicenseStatus) { return; }
+    var st = currentLicenseState();
+    var msg;
+    if (st.status === "licensed") { msg = "Licensed — this copy is fully activated. Thank you."; }
+    else if (st.status === "trial") { msg = "Free trial — " + st.daysLeft + (st.daysLeft === 1 ? " day left." : " days left."); }
+    else if (st.status === "expired") { msg = "Trial ended. Enter a license key to keep using the app."; }
+    else { msg = "No license on file."; }
+    elements.sfLicenseStatus.textContent = msg;
+    if (elements.sfLicenseRow) { elements.sfLicenseRow.hidden = (st.status === "licensed"); }
+    if (elements.sfLicenseKey) { elements.sfLicenseKey.value = ""; }
   }
 
   function resetBackupSelection() {
@@ -3848,6 +4017,8 @@
       serviceMode: oldSettings.serviceMode === "dinein" ? "dinein" : "takeaway",
       tax: oldSettings.tax,
       licenseKey: oldSettings.licenseKey,
+      trialStartedAt: oldSettings.trialStartedAt,
+      licenseLastSeen: oldSettings.licenseLastSeen,
       setupComplete: oldSettings.setupComplete
     };
     if (!storage.saveSettings(settings)) { elements.settingsError.textContent = "Could not save settings."; return; }
@@ -4641,6 +4812,19 @@
     renderProducts();
     renderCart();
 
+    // Licensing gate: a lapsed trial (with no valid key) blocks the app until a
+    // key is entered. Licensed and in-trial installs fall through to login.
+    touchLicenseSeen();
+    if (currentLicenseState().status === "expired") {
+      showLicenseGate();
+      return;
+    }
+    enterApp();
+  }
+
+  // Reveal the app after setup/licensing: restore a trusted session or show the
+  // login pad, and refresh the trial banner.
+  function enterApp() {
     // Restore a previous session if one exists. In server mode the session is
     // only trusted when the server token is still valid (checked at bootstrap);
     // otherwise fall back to the login pad so the PIN is re-verified server-side.
@@ -4652,6 +4836,7 @@
       if (currentUser && serverMode) { storage.clearSession(); currentUser = null; }
       showLogin();
     }
+    renderTrialBanner();
   }
 
   // Decide local vs server mode and prime the cache before the app renders.

@@ -2142,6 +2142,21 @@ button.modal__close:hover {
 }
 .report-card__value--sm { font-size: 1rem; line-height: 1.3; }
 
+/* Free-trial countdown bar + license status */
+.trial-banner {
+  padding: var(--space-sm, 8px) var(--space-md, 16px);
+  background: #fff4d6;
+  color: #7a5b00;
+  border-bottom: 1px solid #e6cf8a;
+  text-align: center;
+  font-size: var(--font-small, 0.9em);
+  font-weight: bold;
+}
+.trial-banner[hidden] { display: none; }
+.field__optional { color: var(--color-text-muted, #777); font-weight: normal; }
+.settings-tables__count-row { display: flex; flex-wrap: wrap; align-items: flex-end; gap: var(--space-md, 16px); }
+.settings-tables__count-row[hidden] { display: none; }
+
 .pay-methods {
   display: flex;
   gap: var(--space-sm);

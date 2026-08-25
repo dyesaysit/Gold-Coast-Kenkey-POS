@@ -140,6 +140,27 @@
       .catch(function () { return false; });
   }
 
+  // Authoritative trial/license status from the server (the signed anchor).
+  var licenseInfo = null;
+  function getLicense() { return licenseInfo; }
+  function fetchLicense() {
+    return global.fetch("/api/license")
+      .then(function (res) { return res.ok ? res.json() : null; })
+      .then(function (payload) { licenseInfo = (payload && payload.ok) ? payload.license : null; return licenseInfo; })
+      .catch(function () { return null; });
+  }
+  // Send a key to the server to unlock (converts a trial/expired install to
+  // licensed). Refreshes the cached status on success.
+  function activate(key) {
+    return global.fetch("/api/activate", { method: "POST", headers: jsonHeaders(), body: JSON.stringify({ key: key }) })
+      .then(function (res) { return res.json().catch(function () { return {}; }).then(function (b) { return { res: res, b: b }; }); })
+      .then(function (r) {
+        if (r.res.ok && r.b.ok) { licenseInfo = r.b.license; return { ok: true }; }
+        return { ok: false, message: (r.b && r.b.error) || "Invalid license key." };
+      })
+      .catch(function () { return { ok: false, message: "Could not reach the server." }; });
+  }
+
   /**
    * Decide the mode and prepare the cache. Always resolves (never rejects) so
    * app start-up proceeds even if the server is briefly unreachable.
@@ -151,10 +172,18 @@
         if (!health || !health.ok) { return { serverMode: false }; }
         serverMode = true;
         loadToken();
-        return validateToken().then(function () {
-          return fetchBootstrap().then(function () {
+        return fetchLicense().then(function () {
+          // A lapsed trial returns 402 for data endpoints; skip the cache fill
+          // (there's nothing to show) and let the app raise the license gate.
+          if (licenseInfo && licenseInfo.status === "expired") {
             wrapWrites();
-            return { serverMode: true, authenticated: serverAuthed };
+            return { serverMode: true, authenticated: false, license: licenseInfo };
+          }
+          return validateToken().then(function () {
+            return fetchBootstrap().then(function () {
+              wrapWrites();
+              return { serverMode: true, authenticated: serverAuthed, license: licenseInfo };
+            });
           });
         });
       })
@@ -284,6 +313,9 @@
     login: login,
     setup: setup,
     logout: logout,
+    getLicense: getLicense,
+    refreshLicense: fetchLicense,
+    activate: activate,
     completeSale: completeSale,
     fetchServerBackup: fetchServerBackup,
     restoreOnServer: restoreOnServer

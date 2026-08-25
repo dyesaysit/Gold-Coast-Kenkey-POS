@@ -14,6 +14,7 @@ var http = require("node:http");
 var fs = require("node:fs");
 var path = require("node:path");
 var db = require("./db.js");
+var license = require("./license.js");
 var seedLoader = require("./seed-loader.js");
 
 var PROJECT_ROOT = path.join(__dirname, "..");
@@ -173,6 +174,25 @@ function handleApi(req, res, urlPath) {
     return;
   }
 
+  // GET /api/license  (public) — trial/license status from the signed anchor
+  if (method === "GET" && parts[1] === "license" && parts.length === 2) {
+    sendJson(res, 200, { ok: true, license: license.status((store.getSettings() || {}).licenseKey) });
+    return;
+  }
+
+  // POST /api/activate  (public) — validate a key and store it, unlocking the app
+  if (method === "POST" && parts[1] === "activate" && parts.length === 2) {
+    readBody(req, function (body) {
+      var key = body && body.value && body.value.key;
+      if (!key || !license.isValid(key)) { sendJson(res, 400, { ok: false, error: "Invalid license key." }); return; }
+      var settings = store.getSettings() || {};
+      settings.licenseKey = license.normalize(key);
+      store.saveSettings(settings);
+      sendJson(res, 200, { ok: true, license: license.status(settings.licenseKey) });
+    });
+    return;
+  }
+
   // POST /api/login  (public) — verify a PIN against the stored hash, issue token
   if (method === "POST" && parts[1] === "login" && parts.length === 2) {
     var ip = clientIp(req);
@@ -224,6 +244,15 @@ function handleApi(req, res, urlPath) {
         sendJson(res, 500, { ok: false, error: "Setup could not be saved." });
       }
     });
+    return;
+  }
+
+  // TRIAL/LICENSE GATE. Everything below serves or accepts business data. Once
+  // the trial has ended with no valid key, refuse it all (402) so bypassing the
+  // front-end does not help — only health/license/activate above stay usable, so
+  // the operator can still enter a key to unlock. Licensed installs pass freely.
+  if (license.status((store.getSettings() || {}).licenseKey).status === "expired") {
+    sendJson(res, 402, { ok: false, code: "trial-expired", error: "Your 30-day free trial has ended. Enter a license key to continue." });
     return;
   }
 
