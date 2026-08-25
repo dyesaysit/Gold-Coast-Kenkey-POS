@@ -47,6 +47,23 @@ if (process.env.GCKPOS_SEED_DEMO) {
   }
 }
 
+// Pre-loaded builds: if this package ships a business's exported data as
+// server/preload-data.json and the database is still empty (first run), import
+// it so the app opens ready-to-use with their menu, users and settings — no
+// setup wizard. Clean builds simply don't include the file.
+(function loadPreloadData() {
+  var PRELOAD_FILE = path.join(__dirname, "preload-data.json");
+  try {
+    if (store.isEmpty() && fs.existsSync(PRELOAD_FILE)) {
+      var preload = JSON.parse(fs.readFileSync(PRELOAD_FILE, "utf8"));
+      store.importBackup(preload);
+      console.log("Loaded bundled business data (preload-data.json).");
+    }
+  } catch (error) {
+    console.error("Preload data could not be loaded:", error.message);
+  }
+})();
+
 // --- static file serving -------------------------------------------------
 var CONTENT_TYPES = {
   ".html": "text/html; charset=utf-8",
@@ -158,6 +175,18 @@ function requireAuth(req, res) {
   return false;
 }
 
+// License fields are server-authoritative: they are set only at first-run setup
+// or via /api/activate, never exposed in read payloads, and never accepted from
+// a settings write. This keeps a shared key off the wire and stops a client
+// from clearing or forging its own licence/trial state.
+var LICENSE_FIELDS = ["licenseKey", "trialStartedAt", "licenseLastSeen"];
+function stripLicenseFields(settings) {
+  if (!settings || typeof settings !== "object" || Array.isArray(settings)) { return settings; }
+  var copy = Object.assign({}, settings);
+  LICENSE_FIELDS.forEach(function (k) { delete copy[k]; });
+  return copy;
+}
+
 // --- API routes ----------------------------------------------------------
 function handleApi(req, res, urlPath) {
   var method = req.method;
@@ -258,7 +287,9 @@ function handleApi(req, res, urlPath) {
 
   // GET /api/bootstrap  -> all collections keyed by storage key
   if (method === "GET" && parts[1] === "bootstrap") {
-    sendJson(res, 200, { ok: true, data: store.getAll() });
+    var all = store.getAll();
+    if (all && all["gckpos.settings"]) { all["gckpos.settings"] = stripLicenseFields(all["gckpos.settings"]); }
+    sendJson(res, 200, { ok: true, data: all });
     return;
   }
 
@@ -289,7 +320,7 @@ function handleApi(req, res, urlPath) {
 
   // GET/PUT /api/settings
   if (parts[1] === "settings" && parts.length === 2) {
-    if (method === "GET") { sendJson(res, 200, { ok: true, settings: store.getSettings() }); return; }
+    if (method === "GET") { sendJson(res, 200, { ok: true, settings: stripLicenseFields(store.getSettings()) }); return; }
     if (method === "PUT") {
       if (!requireAuth(req, res)) { return; }
       readBody(req, function (body) {
@@ -297,7 +328,13 @@ function handleApi(req, res, urlPath) {
           sendJson(res, 400, { ok: false, error: "Invalid settings" });
           return;
         }
-        store.saveSettings(body.value);
+        // Keep the server's own licence fields; never take them from the client.
+        var incoming = body.value;
+        var current = store.getSettings() || {};
+        LICENSE_FIELDS.forEach(function (k) {
+          if (current[k] !== undefined) { incoming[k] = current[k]; } else { delete incoming[k]; }
+        });
+        store.saveSettings(incoming);
         sendJson(res, 200, { ok: true });
       });
       return;

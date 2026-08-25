@@ -1,6 +1,6 @@
 {
   "name": "gold-coast-kenkey-pos",
-  "version": "2.1.0",
+  "version": "2.2.0",
   "private": true,
   "author": "Omar Dye Ceesay",
   "description": "Gold Coast Kenkey POS. Runs client-side from index.html; the Phase 2 server (server/) adds a shared SQLite database; the Electron wrapper (electron/) packages it as a desktop app with an installer.",
@@ -9,7 +9,8 @@
     "start": "node --experimental-sqlite --no-warnings server/server.js",
     "test": "node --experimental-sqlite tests/server-db.test.js",
     "electron": "electron .",
-    "dist": "electron-builder --win"
+    "dist": "electron-builder --win",
+    "dist:goldcoast": "electron-builder --win --config electron-builder-goldcoast.json"
   },
   "engines": {
     "node": ">=22.5.0"
@@ -30,6 +31,7 @@
       "images/**",
       "index.html",
       "!server/data/**",
+      "!server/preload-data.json",
       "!**/*.test.js"
     ],
     "win": {
