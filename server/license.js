@@ -61,9 +61,9 @@ function isValidKey(key) {
 }
 
 // The anchor lives in the user's home, not the app data dir, so it survives an
-// app-data wipe / reinstall. An override is allowed only for tests.
+// app-data wipe / reinstall. There is deliberately no app-specific override —
+// the path is fixed so the trial can't be redirected/reset with an env var.
 function anchorPath() {
-  if (process.env.GCKPOS_LICENSE_ANCHOR) { return process.env.GCKPOS_LICENSE_ANCHOR; }
   return path.join(os.homedir(), ".chopchop", "device.dat");
 }
 function sign(payload) {
