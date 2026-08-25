@@ -940,13 +940,15 @@
   }
 
   // Unified activation: server mode validates + stores the key server-side;
-  // local mode writes it to settings. Resolves to true on success.
+  // local mode writes it to settings. Resolves to { ok, message } so callers
+  // can tell "wrong key" apart from "couldn't reach the server".
   function activateLicense(key) {
     var data = global.GCK.data;
     if (data && data.isServerMode && data.isServerMode() && data.activate) {
-      return data.activate(key).then(function (r) { return !!r.ok; });
+      return data.activate(key); // already { ok, message? }
     }
-    return global.Promise.resolve(activateLicenseKey(key));
+    var ok = activateLicenseKey(key);
+    return global.Promise.resolve(ok ? { ok: true } : { ok: false, message: "That license key is not valid." });
   }
 
   // Record that the app ran now, so the trial's clock-rollback check has a fresh
@@ -987,9 +989,9 @@
   function submitLicenseGate() {
     var key = elements.lgKey.value.trim();
     elements.lgError.textContent = "";
-    activateLicense(key).then(function (ok) {
-      if (!ok) {
-        elements.lgError.textContent = "That license key is not valid. Check the key you were given.";
+    activateLicense(key).then(function (res) {
+      if (!res || !res.ok) {
+        elements.lgError.textContent = (res && res.message) || "That license key is not valid. Check the key you were given.";
         return;
       }
       // Server mode skipped the data load while expired; reload so the now-
@@ -1055,8 +1057,8 @@
       elements.sfLicenseActivate.addEventListener("click", function () {
         if (!isAdmin()) { showToast("Admin access is required."); return; }
         var key = elements.sfLicenseKey.value.trim();
-        activateLicense(key).then(function (ok) {
-          if (!ok) { showToast("That license key is not valid."); return; }
+        activateLicense(key).then(function (res) {
+          if (!res || !res.ok) { showToast((res && res.message) || "That license key is not valid."); return; }
           showToast("License activated. Thank you!");
           renderLicenseSettings();
           renderTrialBanner();

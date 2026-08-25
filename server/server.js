@@ -379,8 +379,13 @@ function handleApi(req, res, urlPath) {
     readBody(req, function (body) {
       if (body.tooBig) { sendJson(res, 413, { ok: false, error: "Backup file too large" }); return; }
       if (body.parseError || !body.value) { sendJson(res, 400, { ok: false, error: "Invalid backup file" }); return; }
-      var result = store.importBackup(body.value);
-      sendJson(res, result.ok ? 200 : 400, result);
+      try {
+        var result = store.importBackup(body.value);
+        sendJson(res, result.ok ? 200 : 400, result);
+      } catch (error) {
+        console.error("Restore failed:", error && error.stack ? error.stack : error);
+        sendJson(res, 500, { ok: false, message: "The backup could not be restored (it may be from an incompatible version)." });
+      }
     });
     return;
   }
@@ -389,25 +394,38 @@ function handleApi(req, res, urlPath) {
 }
 
 // --- server --------------------------------------------------------------
+// A single failing request must never take the whole till offline. Any throw
+// in a handler is turned into a 500 here, and a last-resort process guard keeps
+// the server alive even if something slips past (so the app never suddenly
+// reports "could not reach the server").
+process.on("uncaughtException", function (err) { console.error("Uncaught:", err && err.stack ? err.stack : err); });
+process.on("unhandledRejection", function (err) { console.error("Unhandled rejection:", err); });
+
 var server = http.createServer(function (req, res) {
   var urlPath = req.url || "/";
-  if (urlPath === "/api" || urlPath.indexOf("/api/") === 0) {
-    handleApi(req, res, urlPath);
-    return;
+  try {
+    if (urlPath === "/api" || urlPath.indexOf("/api/") === 0) {
+      handleApi(req, res, urlPath);
+      return;
+    }
+    if (req.method !== "GET" && req.method !== "HEAD") {
+      sendJson(res, 405, { error: "Method not allowed" });
+      return;
+    }
+    // The app ships no favicon; answer the browser's automatic request quietly
+    // instead of logging a 404.
+    if (urlPath === "/favicon.ico") {
+      applyBaseHeaders(res);
+      res.writeHead(204);
+      res.end();
+      return;
+    }
+    serveStatic(req, res, urlPath);
+  } catch (error) {
+    console.error("Request failed:", urlPath, error && error.stack ? error.stack : error);
+    try { sendJson(res, 500, { ok: false, error: "The server hit an unexpected error." }); }
+    catch (e) { try { res.end(); } catch (e2) { /* nothing more we can do */ } }
   }
-  if (req.method !== "GET" && req.method !== "HEAD") {
-    sendJson(res, 405, { error: "Method not allowed" });
-    return;
-  }
-  // The app ships no favicon; answer the browser's automatic request quietly
-  // instead of logging a 404.
-  if (urlPath === "/favicon.ico") {
-    applyBaseHeaders(res);
-    res.writeHead(204);
-    res.end();
-    return;
-  }
-  serveStatic(req, res, urlPath);
 });
 
 function announce(port) {
