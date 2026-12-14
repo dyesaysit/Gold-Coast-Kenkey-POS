@@ -25,7 +25,7 @@
     <div class="login__card">
       <h1 class="login__business">Your free trial has ended</h1>
       <p class="login__prompt">Enter your licence key to continue using Chop Chop POS. Your data is safe and will still be here.</p>
-      <p class="login__prompt login__prompt--muted">Chop Chop POS Licence — D5000 / $75, one-time, lifetime. One till per key, movable to a replacement PC.</p>
+      <p class="login__prompt login__prompt--muted">Chop Chop POS Licence — D5000 (approx. $75), one-time, lifetime. One till per key, movable to a replacement PC.</p>
       <label class="field">
         <span class="field__label">License key</span>
         <input class="field__input" id="lg-key" type="text" autocomplete="off" placeholder="XXXXX-XXXXX-XXXXX-XXXXX" spellcheck="false" />
@@ -837,6 +837,7 @@
             <input class="field__input" id="checkout-amount" type="number" min="0"
                    step="0.01" inputmode="decimal" />
           </label>
+          <div class="quick-cash" id="quick-cash" aria-label="Quick cash amounts"></div>
           <div class="checkout__row checkout__change">
             <span>Change</span>
             <span id="checkout-change">0.00</span>

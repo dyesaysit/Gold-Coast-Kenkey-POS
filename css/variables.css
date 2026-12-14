@@ -56,8 +56,9 @@
   /* Minimum touch target (UI-GUIDELINES.md section 8) */
   --touch-target: 44px;
 
-  /* Width of the desktop cart sidebar */
-  --cart-width: 360px;
+  /* Width of the desktop cart sidebar — fluid so it scales with the screen
+     (narrower on small all-in-ones, wider on large monitors). */
+  --cart-width: clamp(300px, 26vw, 420px);
 
   /* Flat, classic elevation: hairline borders do the work, not soft glows.
      Panels/tiles sit flush; only overlays (modals) get a small hard shadow. */

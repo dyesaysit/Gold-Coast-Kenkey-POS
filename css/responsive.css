@@ -11,14 +11,8 @@
     width: 72px;
     height: 72px;
   }
-
-  .product-grid {
-    grid-template-columns: repeat(3, 1fr); /* three tiles per row */
-  }
-
-  .product-tile__image {
-    height: 130px;
-  }
+  /* Product grid is fluid (auto-fill) in main.css, so it already adds columns as
+     the screen grows — no fixed per-breakpoint counts needed here. */
 }
 
 /* --- Desktop: 1024px and up --------------------------------------------- */
@@ -78,9 +72,7 @@
     overflow-y: auto;
   }
 
-  .product-grid {
-    grid-template-columns: repeat(4, 1fr); /* four tiles per row */
-  }
+  /* Grid stays fluid; the sidebar narrows the product area and auto-fill adapts. */
 
   /*
    * Cart sidebar: pinned to the right, full height below the header. It is a
@@ -108,4 +100,75 @@
     min-height: 0;
     overflow-y: auto;
   }
+}
+
+/* --- Large monitors: bigger tiles so the grid doesn't over-pack ---------- */
+@media (min-width: 1500px) {
+  .product-grid {
+    grid-template-columns: repeat(auto-fill, minmax(185px, 1fr));
+  }
+}
+
+/*
+ * --- Touch terminals (Soft-Touch / all-in-one POS) ----------------------
+ * Applies only to coarse pointers (touchscreens), so desktop mouse users keep
+ * the compact layout while tills get large, finger-friendly targets and a bit
+ * more readable text. Pure enlargement + clearer press feedback — no layout
+ * changes, so it stacks cleanly on top of the fluid grid above.
+ */
+@media (pointer: coarse) {
+  :root { --touch-target: 56px; }
+
+  /* Buttons, inputs, selects, nav and payment chips get a comfortable min size */
+  .btn,
+  .field__input,
+  select.field__input,
+  .app-nav__item,
+  .pay-method,
+  .date-picker__button {
+    min-height: var(--touch-target);
+  }
+  .btn { font-size: 17px; padding: 0 var(--space-lg); }
+  .field__input { font-size: 17px; }
+  .app-nav__item { font-size: 16px; padding: 0 var(--space-md); }
+
+  /* Cart quantity steppers: big round +/- that are easy to tap */
+  .cart-item__step {
+    min-width: 48px;
+    min-height: 48px;
+    font-size: 22px;
+  }
+  .cart-item__qty { font-size: 18px; min-width: 40px; }
+
+  /* Quick-cash chips: easy to tap */
+  .cash-chip { min-height: 52px; font-size: 18px; padding: 0 var(--space-lg); }
+
+  /* Icon buttons (e.g. remove, close) need a real tap area */
+  .btn--icon,
+  .modal__close {
+    min-width: 48px;
+    min-height: 48px;
+  }
+
+  /* Larger product tile titles/prices for across-the-counter readability */
+  .product-tile__name { font-size: var(--font-tile-title); }
+  .product-tile__price { font-size: var(--font-price); }
+
+  /* On-screen keypads (PIN + cash) get bigger keys */
+  .pin-key,
+  .cash-key {
+    min-height: 60px;
+    font-size: 22px;
+  }
+
+  /* Clear pressed feedback since there is no hover on touch */
+  .btn:active,
+  .pay-method:active,
+  .app-nav__item:active,
+  .product-tile:active {
+    filter: brightness(0.94);
+  }
+
+  /* Comfortable modal action buttons */
+  .modal__actions .btn { min-height: var(--touch-target); }
 }

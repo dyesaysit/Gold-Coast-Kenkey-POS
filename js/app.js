@@ -149,6 +149,7 @@
     elements.payCash = document.getElementById("pay-cash");
     elements.payMomo = document.getElementById("pay-momo");
     elements.cashFields = document.getElementById("cash-fields");
+    elements.quickCash = document.getElementById("quick-cash");
     elements.momoFields = document.getElementById("momo-fields");
     elements.checkoutAmount = document.getElementById("checkout-amount");
     elements.checkoutChange = document.getElementById("checkout-change");
@@ -4398,7 +4399,37 @@
     elements.checkoutDeliveryRow.hidden = !hasFee;
     elements.checkoutDeliveryDisplay.textContent = money.formatMoney(fee);
     elements.checkoutTotal.textContent = money.formatMoney(currentSaleTotal());
+    renderQuickCash();
     if (checkoutMethod === "cash") { updateChange(); }
+  }
+
+  // Touch-friendly "cash tendered" chips: tap Exact or a note value instead of
+  // typing on a till with no keyboard. Regenerated whenever the total changes.
+  function renderQuickCash() {
+    if (!elements.quickCash) { return; }
+    var total = currentSaleTotal();
+    elements.quickCash.innerHTML = "";
+    if (!(total > 0)) { elements.quickCash.hidden = true; return; }
+    elements.quickCash.hidden = false;
+    var chips = [{ label: "Exact " + money.formatMoney(total), amount: total }];
+    var steps = [5, 10, 20, 50, 100, 200];
+    for (var i = 0; i < steps.length && chips.length < 5; i++) {
+      var up = Math.ceil(total / steps[i]) * steps[i];
+      if (up > total && !chips.some(function (c) { return c.amount === up; })) {
+        chips.push({ label: money.formatMoney(up), amount: up });
+      }
+    }
+    chips.forEach(function (c) {
+      var b = document.createElement("button");
+      b.type = "button";
+      b.className = "cash-chip";
+      b.textContent = c.label;
+      b.addEventListener("click", function () {
+        elements.checkoutAmount.value = money.roundMoney(c.amount);
+        updateChange();
+      });
+      elements.quickCash.appendChild(b);
+    });
   }
 
   function openCheckout() {
