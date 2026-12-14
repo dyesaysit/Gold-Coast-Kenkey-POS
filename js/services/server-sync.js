@@ -155,8 +155,18 @@
     return global.fetch("/api/activate", { method: "POST", headers: jsonHeaders(), body: JSON.stringify({ key: key }) })
       .then(function (res) { return res.json().catch(function () { return {}; }).then(function (b) { return { res: res, b: b }; }); })
       .then(function (r) {
-        if (r.res.ok && r.b.ok) { licenseInfo = r.b.license; return { ok: true }; }
-        return { ok: false, message: (r.b && r.b.error) || "Invalid license key." };
+        if (r.res.ok && r.b.ok) { licenseInfo = r.b.license; return { ok: true, license: r.b.license }; }
+        return { ok: false, message: (r.b && r.b.error) || "Invalid license key.", move: !!(r.b && r.b.move), code: r.b && r.b.code };
+      })
+      .catch(function () { return { ok: false, message: "Could not reach the server." }; });
+  }
+  // Self-service move of an existing key to THIS PC (frees the old device).
+  function move(key) {
+    return global.fetch("/api/license/move", { method: "POST", headers: jsonHeaders(), body: JSON.stringify({ key: key }) })
+      .then(function (res) { return res.json().catch(function () { return {}; }).then(function (b) { return { res: res, b: b }; }); })
+      .then(function (r) {
+        if (r.res.ok && r.b.ok) { licenseInfo = r.b.license; return { ok: true, license: r.b.license }; }
+        return { ok: false, message: (r.b && r.b.error) || "Could not move the licence.", code: r.b && r.b.code };
       })
       .catch(function () { return { ok: false, message: "Could not reach the server." }; });
   }
@@ -316,6 +326,7 @@
     getLicense: getLicense,
     refreshLicense: fetchLicense,
     activate: activate,
+    move: move,
     completeSale: completeSale,
     fetchServerBackup: fetchServerBackup,
     restoreOnServer: restoreOnServer

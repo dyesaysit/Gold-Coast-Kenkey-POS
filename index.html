@@ -24,13 +24,16 @@
   <section class="login license-gate" id="license-gate" hidden aria-label="License required">
     <div class="login__card">
       <h1 class="login__business">Your free trial has ended</h1>
-      <p class="login__prompt">Enter your license key to continue using Chop Chop POS. Your data is safe and will still be here.</p>
+      <p class="login__prompt">Enter your licence key to continue using Chop Chop POS. Your data is safe and will still be here.</p>
+      <p class="login__prompt login__prompt--muted">Chop Chop POS Licence — D5000 / $75, one-time, lifetime. One till per key, movable to a replacement PC.</p>
       <label class="field">
         <span class="field__label">License key</span>
         <input class="field__input" id="lg-key" type="text" autocomplete="off" placeholder="XXXXX-XXXXX-XXXXX-XXXXX" spellcheck="false" />
       </label>
       <p class="login__error" id="lg-error" role="alert"></p>
       <button class="btn btn--primary btn--block" id="lg-activate" type="button">Activate</button>
+      <button class="btn btn--secondary btn--block" id="lg-move" type="button" hidden>Move licence to this PC</button>
+      <p class="field__note">Replacing a dead PC? Enter the same key and choose “Move licence to this PC”.</p>
     </div>
   </section>
 
@@ -397,8 +400,10 @@
             <input class="field__input" id="sf-license-key" type="text" autocomplete="off" placeholder="XXXXX-XXXXX-XXXXX-XXXXX" spellcheck="false" />
           </label>
           <div class="settings-backup__actions">
-            <button class="btn btn--primary" id="sf-license-activate" type="button">Activate license</button>
+            <button class="btn btn--primary" id="sf-license-activate" type="button">Activate licence</button>
+            <button class="btn btn--secondary" id="sf-license-move" type="button" hidden>Move licence to this PC</button>
           </div>
+          <p class="field__note">New PC or replacing a dead one? Enter the same key and Activate — if it’s tied to the old PC, a “Move licence to this PC” button appears to transfer it (once every 14 days).</p>
         </div>
       </section>
       <section class="settings-backup" aria-labelledby="backup-title">

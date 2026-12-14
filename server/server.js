@@ -15,6 +15,7 @@ var fs = require("node:fs");
 var path = require("node:path");
 var db = require("./db.js");
 var license = require("./license.js");
+var gambot = require("./gambot-license.js");
 var seedLoader = require("./seed-loader.js");
 
 var PROJECT_ROOT = path.join(__dirname, "..");
@@ -187,6 +188,19 @@ function stripLicenseFields(settings) {
   return copy;
 }
 
+// Unified licence state: a verified GamBot online licence wins; otherwise fall
+// back to the offline trial anchor (and legacy stored key) so existing trial /
+// pre-loaded installs keep working. Synchronous + offline-safe (used by the gate
+// on every request).
+function licenseState() {
+  var g = gambot.localStatus(DATA_DIR);
+  if (g.licensed) {
+    return { status: "licensed", source: "gambot", licensedTo: g.licensedTo || null,
+      edition: g.edition || null, tier: g.tier || null, lifetime: !!g.lifetime, expiresAt: g.expiresAt || null };
+  }
+  return license.status((store.getSettings() || {}).licenseKey); // { status: trial|expired|licensed, daysLeft }
+}
+
 // --- API routes ----------------------------------------------------------
 function handleApi(req, res, urlPath) {
   var method = req.method;
@@ -203,21 +217,40 @@ function handleApi(req, res, urlPath) {
     return;
   }
 
-  // GET /api/license  (public) — trial/license status from the signed anchor
+  // GET /api/license  (public) — current trial/licence status
   if (method === "GET" && parts[1] === "license" && parts.length === 2) {
-    sendJson(res, 200, { ok: true, license: license.status((store.getSettings() || {}).licenseKey) });
+    sendJson(res, 200, { ok: true, license: licenseState() });
     return;
   }
 
-  // POST /api/activate  (public) — validate a key and store it, unlocking the app
+  // POST /api/activate  (public) — activate a key with GamBot, binding this PC
   if (method === "POST" && parts[1] === "activate" && parts.length === 2) {
     readBody(req, function (body) {
       var key = body && body.value && body.value.key;
-      if (!key || !license.isValid(key)) { sendJson(res, 400, { ok: false, error: "Invalid license key." }); return; }
-      var settings = store.getSettings() || {};
-      settings.licenseKey = license.normalize(key);
-      store.saveSettings(settings);
-      sendJson(res, 200, { ok: true, license: license.status(settings.licenseKey) });
+      if (!key) { sendJson(res, 400, { ok: false, error: "Enter a licence key." }); return; }
+      var s = store.getSettings() || {};
+      gambot.activate(DATA_DIR, key, { businessName: s.businessName || "", countryCode: s.countryCode || "GM" })
+        .then(function (r) {
+          if (r.ok) { sendJson(res, 200, { ok: true, license: licenseState() }); }
+          else { sendJson(res, 400, { ok: false, error: r.message, move: !!r.move, code: r.code }); }
+        })
+        .catch(function () { sendJson(res, 500, { ok: false, error: "Activation failed unexpectedly." }); });
+    });
+    return;
+  }
+
+  // POST /api/license/move  (public) — self-service move to THIS PC (frees the old)
+  if (method === "POST" && parts[1] === "license" && parts[2] === "move" && parts.length === 3) {
+    readBody(req, function (body) {
+      var key = body && body.value && body.value.key;
+      if (!key) { sendJson(res, 400, { ok: false, error: "Enter your licence key." }); return; }
+      var s = store.getSettings() || {};
+      gambot.move(DATA_DIR, key, { businessName: s.businessName || "", countryCode: s.countryCode || "GM" })
+        .then(function (r) {
+          if (r.ok) { sendJson(res, 200, { ok: true, license: licenseState(), nextMoveAllowedAt: r.nextMoveAllowedAt || null }); }
+          else { sendJson(res, 400, { ok: false, error: r.message, code: r.code, nextMoveAllowedAt: r.nextMoveAllowedAt || null }); }
+        })
+        .catch(function () { sendJson(res, 500, { ok: false, error: "Move failed unexpectedly." }); });
     });
     return;
   }
@@ -280,8 +313,8 @@ function handleApi(req, res, urlPath) {
   // the trial has ended with no valid key, refuse it all (402) so bypassing the
   // front-end does not help — only health/license/activate above stay usable, so
   // the operator can still enter a key to unlock. Licensed installs pass freely.
-  if (license.status((store.getSettings() || {}).licenseKey).status === "expired") {
-    sendJson(res, 402, { ok: false, code: "trial-expired", error: "Your 30-day free trial has ended. Enter a license key to continue." });
+  if (licenseState().status === "expired") {
+    sendJson(res, 402, { ok: false, code: "trial-expired", error: "Your free trial has ended. Enter your Chop Chop POS licence key to continue." });
     return;
   }
 
@@ -477,3 +510,15 @@ function startServer(port, triesLeft) {
 }
 
 startServer(PORT, MAX_PORT_TRIES);
+
+// Re-check the online licence periodically so a revoked licence, or one moved to
+// another PC, locks this till out even if it never restarts. Offline failures
+// are tolerated (the signed licence keeps working); only an explicit revoke /
+// 403-replaced flips the local state. Best-effort — never throws.
+function licenseHeartbeat() {
+  try {
+    if (gambot.loadCache(DATA_DIR)) { gambot.check(DATA_DIR).catch(function () {}); }
+  } catch (e) { /* ignore */ }
+}
+setTimeout(licenseHeartbeat, 20 * 1000);
+setInterval(licenseHeartbeat, 6 * 60 * 60 * 1000);

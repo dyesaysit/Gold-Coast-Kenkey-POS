@@ -88,11 +88,13 @@
     elements.licenseGate = document.getElementById("license-gate");
     elements.lgKey = document.getElementById("lg-key");
     elements.lgActivate = document.getElementById("lg-activate");
+    elements.lgMove = document.getElementById("lg-move");
     elements.lgError = document.getElementById("lg-error");
     elements.sfLicenseStatus = document.getElementById("sf-license-status");
     elements.sfLicenseRow = document.getElementById("sf-license-row");
     elements.sfLicenseKey = document.getElementById("sf-license-key");
     elements.sfLicenseActivate = document.getElementById("sf-license-activate");
+    elements.sfLicenseMove = document.getElementById("sf-license-move");
     elements.setupSubmit = document.getElementById("setup-submit");
     // Currency labels driven from settings
     elements.pfPriceLabel = document.getElementById("pf-price-label");
@@ -922,7 +924,8 @@
     if (data && data.isServerMode && data.isServerMode()) {
       var info = data.getLicense && data.getLicense();
       if (info && info.status) {
-        return { status: info.status, daysLeft: info.daysLeft, tampered: !!info.tampered };
+        return { status: info.status, daysLeft: info.daysLeft, tampered: !!info.tampered,
+          licensedTo: info.licensedTo || null, edition: info.edition || null, lifetime: !!info.lifetime };
       }
       return { status: "licensed" };
     }
@@ -949,6 +952,13 @@
     }
     var ok = activateLicenseKey(key);
     return global.Promise.resolve(ok ? { ok: true } : { ok: false, message: "That license key is not valid." });
+  }
+
+  // Self-service move of an existing licence to THIS PC (server mode only).
+  function moveLicense(key) {
+    var data = global.GCK.data;
+    if (data && data.isServerMode && data.isServerMode() && data.move) { return data.move(key); }
+    return global.Promise.resolve({ ok: false, message: "Moving a licence needs the desktop app." });
   }
 
   // Record that the app ran now, so the trial's clock-rollback check has a fresh
@@ -986,24 +996,37 @@
     }
   }
 
+  function licenseUnlocked() {
+    // Server mode skipped the data load while locked; reload so the now-licensed
+    // session hydrates and enters normally. Local mode already has its data.
+    if (global.GCK.data && global.GCK.data.isServerMode && global.GCK.data.isServerMode()) {
+      global.location.reload();
+      return;
+    }
+    elements.licenseGate.hidden = true;
+    showToast("Licence activated. Thank you!");
+    enterApp();
+  }
+
   function submitLicenseGate() {
     var key = elements.lgKey.value.trim();
     elements.lgError.textContent = "";
+    if (elements.lgMove) { elements.lgMove.hidden = true; }
     activateLicense(key).then(function (res) {
-      if (!res || !res.ok) {
-        elements.lgError.textContent = (res && res.message) || "That license key is not valid. Check the key you were given.";
-        return;
-      }
-      // Server mode skipped the data load while expired; reload so the now-
-      // licensed session hydrates and enters normally. Local mode already has
-      // its data, so continue in place.
-      if (global.GCK.data && global.GCK.data.isServerMode && global.GCK.data.isServerMode()) {
-        global.location.reload();
-        return;
-      }
-      elements.licenseGate.hidden = true;
-      showToast("License activated. Thank you!");
-      enterApp();
+      if (res && res.ok) { licenseUnlocked(); return; }
+      elements.lgError.textContent = (res && res.message) || "That licence key is not valid. Check the key you were given.";
+      // Key is valid but tied to another PC: offer the self-service move.
+      if (res && res.move && elements.lgMove) { elements.lgMove.hidden = false; }
+    });
+  }
+
+  function moveLicenseGate() {
+    var key = elements.lgKey.value.trim();
+    if (!key) { elements.lgError.textContent = "Enter your licence key first."; return; }
+    elements.lgError.textContent = "Moving the licence to this PC…";
+    moveLicense(key).then(function (res) {
+      if (res && res.ok) { licenseUnlocked(); return; }
+      elements.lgError.textContent = (res && res.message) || "Could not move the licence to this PC.";
     });
   }
 
@@ -1048,6 +1071,7 @@
   function bindSetupEvents() {
     elements.setupSubmit.addEventListener("click", completeSetup);
     if (elements.lgActivate) { elements.lgActivate.addEventListener("click", submitLicenseGate); }
+    if (elements.lgMove) { elements.lgMove.addEventListener("click", moveLicenseGate); }
     if (elements.lgKey) {
       elements.lgKey.addEventListener("keydown", function (event) {
         if (event.key === "Enter") { submitLicenseGate(); }
@@ -1057,11 +1081,31 @@
       elements.sfLicenseActivate.addEventListener("click", function () {
         if (!isAdmin()) { showToast("Admin access is required."); return; }
         var key = elements.sfLicenseKey.value.trim();
+        if (!key) { showToast("Enter your licence key."); return; }
+        if (elements.sfLicenseMove) { elements.sfLicenseMove.hidden = true; }
         activateLicense(key).then(function (res) {
-          if (!res || !res.ok) { showToast((res && res.message) || "That license key is not valid."); return; }
-          showToast("License activated. Thank you!");
-          renderLicenseSettings();
-          renderTrialBanner();
+          if (!res || !res.ok) {
+            showToast((res && res.message) || "That licence key is not valid.");
+            if (res && res.move && elements.sfLicenseMove) { elements.sfLicenseMove.hidden = false; }
+            return;
+          }
+          showToast("Licence activated. Thank you!");
+          var d = global.GCK.data; if (d && d.refreshLicense) { d.refreshLicense().then(function () { renderLicenseSettings(); renderTrialBanner(); }); }
+          else { renderLicenseSettings(); renderTrialBanner(); }
+        });
+      });
+    }
+    if (elements.sfLicenseMove) {
+      elements.sfLicenseMove.addEventListener("click", function () {
+        if (!isAdmin()) { showToast("Admin access is required."); return; }
+        var key = elements.sfLicenseKey.value.trim();
+        if (!key) { showToast("Enter your licence key first."); return; }
+        showToast("Moving the licence to this PC…");
+        moveLicense(key).then(function (res) {
+          if (!res || !res.ok) { showToast((res && res.message) || "Could not move the licence."); return; }
+          showToast("Licence moved to this PC.");
+          var d = global.GCK.data; if (d && d.refreshLicense) { d.refreshLicense().then(function () { renderLicenseSettings(); renderTrialBanner(); }); }
+          else { renderLicenseSettings(); renderTrialBanner(); }
         });
       });
     }
@@ -3870,12 +3914,23 @@
     if (!elements.sfLicenseStatus) { return; }
     var st = currentLicenseState();
     var msg;
-    if (st.status === "licensed") { msg = "Licensed — this copy is fully activated. Thank you."; }
-    else if (st.status === "trial") { msg = "Free trial — " + st.daysLeft + (st.daysLeft === 1 ? " day left." : " days left."); }
-    else if (st.status === "expired") { msg = "Trial ended. Enter a license key to keep using the app."; }
-    else { msg = "No license on file."; }
+    if (st.status === "licensed") {
+      msg = "Licensed";
+      if (st.edition) { msg += " — " + st.edition + (st.lifetime ? " (Lifetime)" : ""); }
+      if (st.licensedTo) { msg += " · " + st.licensedTo; }
+      msg += ". Thank you.";
+    } else if (st.status === "trial") {
+      msg = "Free trial — " + st.daysLeft + (st.daysLeft === 1 ? " day left." : " days left.");
+    } else if (st.status === "expired") {
+      msg = "Trial ended. Enter your Chop Chop POS licence key to keep using the app.";
+    } else if (st.status === "revoked") {
+      msg = "This licence has been revoked. Please contact support.";
+    } else { msg = "No licence on file."; }
     elements.sfLicenseStatus.textContent = msg;
+    // Show the key entry (activate) unless fully licensed. The Move button stays
+    // hidden until an activation reports the key is bound to another PC.
     if (elements.sfLicenseRow) { elements.sfLicenseRow.hidden = (st.status === "licensed"); }
+    if (elements.sfLicenseMove) { elements.sfLicenseMove.hidden = true; }
     if (elements.sfLicenseKey) { elements.sfLicenseKey.value = ""; }
   }
 
