@@ -1,6 +1,6 @@
 {
   "name": "gold-coast-kenkey-pos",
-  "version": "2.2.0",
+  "version": "2.3.0",
   "private": true,
   "author": "Omar Dye Ceesay",
   "description": "Gold Coast Kenkey POS. Runs client-side from index.html; the Phase 2 server (server/) adds a shared SQLite database; the Electron wrapper (electron/) packages it as a desktop app with an installer.",
@@ -35,7 +35,7 @@
       "!**/*.test.js"
     ],
     "win": {
-      "target": "nsis",
+      "target": [{ "target": "nsis", "arch": ["x64", "ia32"] }],
       "icon": "build/icon.ico"
     },
     "nsis": {

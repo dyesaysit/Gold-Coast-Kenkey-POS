@@ -26,7 +26,7 @@ var os = require("node:os");
 
 // --- configuration (env-overridable for staging / mock testing) ----------
 var BASE_URL = (process.env.GAMBOT_BASE_URL || "https://pos.gambotai.com").replace(/\/$/, "");
-var APP_VERSION = process.env.CHOPCHOP_VERSION || "2.2.0";
+var APP_VERSION = process.env.CHOPCHOP_VERSION || "2.3.0";
 var PRODUCT = "chopchop_pos";
 
 // GamBot production RSA public key — verifies the gambot-license-v1 signature
