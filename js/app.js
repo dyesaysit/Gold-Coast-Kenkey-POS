@@ -77,6 +77,8 @@
     elements.setupPinConfirm = document.getElementById("setup-pin-confirm");
     elements.setupCurrencyCode = document.getElementById("setup-currency-code");
     elements.setupCurrencySymbol = document.getElementById("setup-currency-symbol");
+    elements.setupCurrency = document.getElementById("setup-currency");
+    elements.setupCountry = document.getElementById("setup-country");
     elements.setupPhone = document.getElementById("setup-phone");
     elements.setupAddress = document.getElementById("setup-address");
     elements.setupLogoPreview = document.getElementById("setup-logo-preview");
@@ -285,6 +287,8 @@
     elements.sfAddress = document.getElementById("sf-address");
     elements.sfCurrencyCode = document.getElementById("sf-currency-code");
     elements.sfCurrencySymbol = document.getElementById("sf-currency-symbol");
+    elements.sfCurrency = document.getElementById("sf-currency");
+    elements.sfCountry = document.getElementById("sf-country");
     elements.sfReceiptPrefix = document.getElementById("sf-receipt-prefix");
     elements.sfReceiptFooter = document.getElementById("sf-receipt-footer");
     elements.sfReceiptExtraInfo = document.getElementById("sf-receipt-extra-info");
@@ -446,9 +450,85 @@
     state.tables = storage.getTables();
     state.tableOrders = storage.getTableOrders();
 
-    if (state.settings && state.settings.currencySymbol) {
-      money.setCurrencySymbol(state.settings.currencySymbol);
+    applyCurrency(state.settings);
+  }
+
+  // Apply the full currency format (symbol + decimals + position) from settings.
+  // Older installs only stored a symbol; we fill decimals/position from the
+  // currency code where we know it, else sensible defaults (2 dp, prefix).
+  function applyCurrency(s) {
+    s = s || {};
+    var symbol = s.currencySymbol || money.getCurrencySymbol();
+    var decimals = (typeof s.currencyDecimals === "number") ? s.currencyDecimals : null;
+    var position = s.currencyPosition || null;
+    if ((decimals === null || position === null) && global.GCK.findCurrency) {
+      var c = global.GCK.findCurrency(s.currencyCode);
+      if (c) {
+        if (decimals === null) { decimals = c.decimals; }
+        if (position === null) { position = c.position || "prefix"; }
+      }
     }
+    var pos = position || "prefix";
+    money.setCurrencyFormat({ symbol: symbol, decimals: (decimals === null ? 2 : decimals), position: pos, space: pos === "suffix" });
+  }
+
+  // Fill the currency + country <select>s and keep the code/symbol inputs in
+  // sync. Picking a currency fills code + symbol; "Custom" lets the operator
+  // type any symbol. Called once at start-up.
+  function initLocaleSelectors() {
+    var currencies = (global.GCK.currencies || []);
+    var countries = (global.GCK.countries || []);
+    function fillCurrency(sel) {
+      if (!sel || sel.options.length) { return; }
+      sel.appendChild(new Option("Select currency…", ""));
+      currencies.forEach(function (c) { sel.appendChild(new Option(c.code + " — " + c.name + " (" + c.symbol + ")", c.code)); });
+      sel.appendChild(new Option("Custom…", "__custom"));
+    }
+    function fillCountry(sel) {
+      if (!sel || sel.options.length) { return; }
+      sel.appendChild(new Option("Select country…", ""));
+      countries.forEach(function (c) { sel.appendChild(new Option(c.name, c.code)); });
+    }
+    function bindCurrency(sel, codeInput, symbolInput) {
+      if (!sel) { return; }
+      sel.addEventListener("change", function () {
+        if (sel.value === "__custom" || sel.value === "") {
+          if (symbolInput) { symbolInput.focus(); }
+          return;
+        }
+        var c = global.GCK.findCurrency(sel.value);
+        if (c) {
+          if (codeInput) { codeInput.value = c.code; }
+          if (symbolInput) { symbolInput.value = c.symbol; }
+        }
+      });
+    }
+    fillCurrency(elements.setupCurrency); fillCurrency(elements.sfCurrency);
+    fillCountry(elements.setupCountry); fillCountry(elements.sfCountry);
+    bindCurrency(elements.setupCurrency, elements.setupCurrencyCode, elements.setupCurrencySymbol);
+    bindCurrency(elements.sfCurrency, elements.sfCurrencyCode, elements.sfCurrencySymbol);
+  }
+
+  // Derive the decimals/position/countryCode to store, from a currency code and
+  // the chosen country select.
+  function localeFieldsFor(currencyCode, countrySelect) {
+    var c = global.GCK.findCurrency && global.GCK.findCurrency(currencyCode);
+    return {
+      currencyDecimals: c ? c.decimals : 2,
+      currencyPosition: c ? (c.position || "prefix") : "prefix",
+      countryCode: (countrySelect && countrySelect.value) || ""
+    };
+  }
+
+  // Point the currency + country <select>s at the stored settings (used when
+  // opening Settings). An unlisted currency shows as "Custom".
+  function syncLocaleSelects(currencySel, countrySel, settings) {
+    settings = settings || {};
+    if (currencySel) {
+      var known = global.GCK.findCurrency && global.GCK.findCurrency(settings.currencyCode);
+      currencySel.value = known ? known.code : (settings.currencyCode ? "__custom" : "");
+    }
+    if (countrySel) { countrySel.value = settings.countryCode || ""; }
   }
 
   // --- Dine-in helpers -----------------------------------------------------
@@ -910,6 +990,13 @@
     elements.setupView.hidden = true;
     elements.posView.hidden = true;
     elements.loginView.hidden = false;
+    // Refresh the brand mark so a configured logo shows on the login screen
+    // (not just the short-name initials), including after a logo is added and
+    // the user logs out mid-session.
+    renderLogo(elements.loginLogo, state.settings || {});
+    if (elements.loginBusiness) {
+      elements.loginBusiness.textContent = (state.settings && state.settings.businessName) || "";
+    }
     clearPin();
   }
 
@@ -1190,6 +1277,7 @@
     if (pin !== confirmPin) { setSetupError("The two PINs do not match."); return; }
     if (!currencySymbol) { setSetupError("Enter a currency symbol (e.g. GH₵, $, ₦)."); return; }
 
+    var setupLocale = localeFieldsFor(currencyCode, elements.setupCountry);
     var shortName = deriveShortName(name);
     var settings = {
       businessName: name,
@@ -1199,6 +1287,9 @@
       address: elements.setupAddress.value.trim(),
       currencyCode: currencyCode || currencySymbol,
       currencySymbol: currencySymbol,
+      currencyDecimals: setupLocale.currencyDecimals,
+      currencyPosition: setupLocale.currencyPosition,
+      countryCode: setupLocale.countryCode || "GM",
       receiptPrefix: shortName,
       receiptFooterNote: "Thank you!",
       receiptExtraInfo: "",
@@ -1255,7 +1346,7 @@
   // Shared tail of setup: load the new data, apply currency/branding, sign in.
   function finishSetup(settings, user, businessName) {
     loadState();
-    money.setCurrencySymbol(settings.currencySymbol);
+    applyCurrency(settings);
     applyBranding();
     renderCategories();
     renderProducts();
@@ -3896,6 +3987,7 @@
     elements.sfAddress.value = settings.address || "";
     elements.sfCurrencyCode.value = settings.currencyCode || "";
     elements.sfCurrencySymbol.value = settings.currencySymbol || "";
+    syncLocaleSelects(elements.sfCurrency, elements.sfCountry, settings);
     elements.sfReceiptPrefix.value = settings.receiptPrefix || "";
     elements.sfReceiptFooter.value = settings.receiptFooterNote || "Thank you!";
     elements.sfReceiptExtraInfo.value = settings.receiptExtraInfo || "";
@@ -4084,6 +4176,7 @@
       return;
     }
     var oldSettings = storage.getSettings() || {};
+    var sfLocale = localeFieldsFor(currencyCode, elements.sfCountry);
     var settings = {
       businessName: businessName,
       shortName: shortName,
@@ -4092,6 +4185,9 @@
       address: elements.sfAddress.value.trim(),
       currencyCode: currencyCode,
       currencySymbol: currencySymbol,
+      currencyDecimals: sfLocale.currencyDecimals,
+      currencyPosition: sfLocale.currencyPosition,
+      countryCode: sfLocale.countryCode || oldSettings.countryCode || "GM",
       receiptPrefix: receiptPrefix,
       receiptFooterNote: elements.sfReceiptFooter.value.trim(),
       receiptExtraInfo: elements.sfReceiptExtraInfo.value.trim(),
@@ -4109,7 +4205,7 @@
     };
     if (!storage.saveSettings(settings)) { elements.settingsError.textContent = "Could not save settings."; return; }
     state.settings = settings;
-    money.setCurrencySymbol(settings.currencySymbol);
+    applyCurrency(settings);
     applyBranding();
     renderProducts();
     renderCart();
@@ -4890,6 +4986,7 @@
 
   function init() {
     getElements();
+    initLocaleSelectors();
     bindAuthEvents();
     bindPosEvents();
     bindModalEvents();

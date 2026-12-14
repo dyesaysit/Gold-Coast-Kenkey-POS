@@ -64,6 +64,16 @@
         </div>
         <div class="setup-form__row">
           <label class="field">
+            <span class="field__label">Country</span>
+            <select class="field__input" id="setup-country"></select>
+          </label>
+          <label class="field">
+            <span class="field__label">Currency</span>
+            <select class="field__input" id="setup-currency"></select>
+          </label>
+        </div>
+        <div class="setup-form__row">
+          <label class="field">
             <span class="field__label">Currency code</span>
             <input class="field__input" id="setup-currency-code" type="text" autocomplete="off" placeholder="e.g. GHS" />
           </label>
@@ -317,6 +327,8 @@
         </div>
         <label class="field"><span class="field__label">Phone</span><input class="field__input" id="sf-phone" type="tel" /></label>
         <label class="field"><span class="field__label">Address</span><input class="field__input" id="sf-address" type="text" /></label>
+        <label class="field"><span class="field__label">Country</span><select class="field__input" id="sf-country"></select></label>
+        <label class="field"><span class="field__label">Currency</span><select class="field__input" id="sf-currency"></select></label>
         <label class="field"><span class="field__label">Currency code</span><input class="field__input" id="sf-currency-code" type="text" maxlength="8" /></label>
         <label class="field"><span class="field__label">Currency symbol</span><input class="field__input" id="sf-currency-symbol" type="text" maxlength="8" /></label>
         <label class="field"><span class="field__label">Receipt prefix</span><input class="field__input" id="sf-receipt-prefix" type="text" maxlength="12" /></label>
@@ -931,6 +943,7 @@
   <script src="js/utils/pricing.js"></script>
   <script src="js/utils/validation.js"></script>
   <script src="js/data/seed-data.js"></script>
+  <script src="js/data/currencies.js"></script>
   <script src="js/services/storage-service.js"></script>
   <script src="js/services/pos-catalog-service.js"></script>
   <script src="js/services/backup-service.js"></script>
