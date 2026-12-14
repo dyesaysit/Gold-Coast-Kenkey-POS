@@ -277,8 +277,84 @@ function check(dataDir) {
   });
 }
 
+// --- self-serve Mobile Money purchase ------------------------------------
+// The licence KEY is issued by GamBot once payment clears. The pollToken is the
+// secret that releases the key, so it is kept ONLY on the server (in the data
+// dir), never handed to the browser. The client sees just the purchaseId +
+// paymentUrl.
+function purchasesPath(dataDir) { return path.join(dataDir, "gambot-purchases.json"); }
+function loadPurchases(dataDir) { return readJson(purchasesPath(dataDir)) || {}; }
+function savePurchases(dataDir, obj) { writeJson(purchasesPath(dataDir), obj); }
+
+function friendlyPurchase(json, fallback) {
+  var code = json && json.code;
+  if (code === "DETAILS_REQUIRED") { return "Please enter your name and email to continue."; }
+  if (code === "COUNTRY_NOT_AVAILABLE") { return "Mobile-money purchase isn't available in your country yet. Contact your vendor for a key."; }
+  if (code === "UNKNOWN_PRODUCT") { return "This product is not available for purchase."; }
+  if (code === "PAYMENT_UNAVAILABLE") { return "The payment service is temporarily unavailable. Please try again shortly."; }
+  return (json && (json.error || json.message)) || fallback;
+}
+
+function purchaseStart(dataDir, meta) {
+  var ident = deviceIdentity();
+  meta = meta || {};
+  var body = {
+    product: PRODUCT,
+    device_public_id: ident.devicePublicId,
+    business_name: meta.businessName || "",
+    contact_name: meta.contactName || meta.businessName || "",
+    contact_email: meta.contactEmail || "",
+    country_code: meta.countryCode || "GM"
+  };
+  if (meta.contactPhone) { body.contact_phone = meta.contactPhone; }
+  return postJson("/api/license/purchase/start", body).then(function (r) {
+    if (r.httpOk && r.json && r.json.ok && r.json.purchaseId) {
+      var p = loadPurchases(dataDir);
+      p[r.json.purchaseId] = { pollToken: r.json.pollToken, createdAt: Date.now() };
+      savePurchases(dataDir, p);
+      return { ok: true, purchaseId: r.json.purchaseId, paymentUrl: r.json.paymentUrl, amount: r.json.amount, currency: r.json.currency };
+    }
+    return { ok: false, message: friendlyPurchase(r.json, "Could not start the purchase."), code: r.json && r.json.code };
+  }).catch(function () {
+    return { ok: false, message: "Could not reach the licence server to start the purchase." };
+  });
+}
+
+// Checks a purchase; on "paid" it activates the returned key on this device.
+function purchaseStatus(dataDir, purchaseId) {
+  var ident = deviceIdentity();
+  var p = loadPurchases(dataDir);
+  var entry = p[purchaseId];
+  if (!entry) { return Promise.resolve({ ok: false, code: "NO_LOCAL_PURCHASE", message: "No pending purchase on this PC." }); }
+  var body = { purchaseId: purchaseId, pollToken: entry.pollToken, device_public_id: ident.devicePublicId };
+  return postJson("/api/license/purchase/status", body).then(function (r) {
+    if (r.httpOk && r.json && r.json.ok) {
+      if (r.json.status === "paid" && r.json.licenseKey) {
+        delete p[purchaseId]; savePurchases(dataDir, p);
+        return { ok: true, status: "paid", licenseKey: r.json.licenseKey };
+      }
+      return { ok: true, status: r.json.status };
+    }
+    if (r.status === 404) { delete p[purchaseId]; savePurchases(dataDir, p); return { ok: false, code: "PURCHASE_NOT_FOUND", message: "That purchase could not be found." }; }
+    return { ok: false, message: "Could not check the payment status.", offlineOk: true };
+  }).catch(function () {
+    return { ok: false, message: "Offline — tap “Check payment” again when you're back online.", offlineOk: true };
+  });
+}
+
+// Any purchaseId still pending on this PC (so the UI can offer "Check payment"
+// after a restart).
+function pendingPurchaseId(dataDir) {
+  var p = loadPurchases(dataDir);
+  var ids = Object.keys(p);
+  return ids.length ? ids[ids.length - 1] : null;
+}
+
 module.exports = {
   localStatus: localStatus,
+  purchaseStart: purchaseStart,
+  purchaseStatus: purchaseStatus,
+  pendingPurchaseId: pendingPurchaseId,
   statusFromCache: statusFromCache,
   activate: activate,
   move: move,

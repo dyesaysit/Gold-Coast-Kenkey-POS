@@ -15,7 +15,15 @@ var app = electron.app;
 var BrowserWindow = electron.BrowserWindow;
 var Menu = electron.Menu;
 var dialog = electron.dialog;
+var shell = electron.shell;
+var ipcMain = electron.ipcMain;
 var spawn = require("node:child_process").spawn;
+
+// Open an http(s) URL (the Mobile Money payment page) in the system browser.
+// Validated here too, so the page can never open arbitrary schemes.
+ipcMain.on("open-external", function (event, url) {
+  if (typeof url === "string" && /^https?:\/\//i.test(url)) { shell.openExternal(url); }
+});
 var path = require("node:path");
 var http = require("node:http");
 var net = require("node:net");

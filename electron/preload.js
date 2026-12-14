@@ -7,4 +7,15 @@
  */
 "use strict";
 
-// No APIs are exposed to the page.
+var electron = require("electron");
+
+// Narrow, safe bridge: let the page open an EXTERNAL http(s) url in the user's
+// system browser (used for the Mobile Money payment page). Nothing else is
+// exposed. The main process validates the URL before opening.
+electron.contextBridge.exposeInMainWorld("chopchop", {
+  openExternal: function (url) {
+    if (typeof url === "string" && /^https?:\/\//i.test(url)) {
+      electron.ipcRenderer.send("open-external", url);
+    }
+  }
+});

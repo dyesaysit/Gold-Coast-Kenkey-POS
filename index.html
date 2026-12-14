@@ -33,6 +33,7 @@
       <p class="login__error" id="lg-error" role="alert"></p>
       <button class="btn btn--primary btn--block" id="lg-activate" type="button">Activate</button>
       <button class="btn btn--secondary btn--block" id="lg-move" type="button" hidden>Move licence to this PC</button>
+      <button class="btn btn--accent btn--block" id="lg-buy" type="button" hidden>Buy a licence (Mobile Money)</button>
       <p class="field__note">Replacing a dead PC? Enter the same key and choose “Move licence to this PC”.</p>
     </div>
   </section>
@@ -414,6 +415,7 @@
           <div class="settings-backup__actions">
             <button class="btn btn--primary" id="sf-license-activate" type="button">Activate licence</button>
             <button class="btn btn--secondary" id="sf-license-move" type="button" hidden>Move licence to this PC</button>
+            <button class="btn btn--accent" id="sf-license-buy" type="button" hidden>Buy a licence (Mobile Money)</button>
           </div>
           <p class="field__note">New PC or replacing a dead one? Enter the same key and Activate — if it’s tied to the old PC, a “Move licence to this PC” button appears to transfer it (once every 14 days).</p>
         </div>
@@ -564,6 +566,31 @@
       <footer class="modal__footer">
         <p class="modal__error" id="user-error" role="alert"></p>
         <div class="modal__actions"><button class="btn btn--secondary" id="user-cancel" type="button">Cancel</button><button class="btn btn--primary" id="user-save" type="button">Save user</button></div>
+      </footer>
+    </div>
+  </div>
+
+  <!-- Mobile Money licence purchase (hidden unless purchasing is enabled). -->
+  <div class="modal" id="purchase-modal" hidden role="dialog" aria-modal="true" aria-labelledby="purchase-title">
+    <div class="modal__overlay" id="purchase-overlay"></div>
+    <div class="modal__panel" role="document">
+      <header class="modal__header">
+        <h2 class="modal__title" id="purchase-title">Buy a Chop Chop POS Licence</h2>
+        <button class="modal__close" id="purchase-close" type="button" aria-label="Close">&#10005;</button>
+      </header>
+      <div class="modal__body">
+        <p class="field__note">D5000, one-time, lifetime. Pay by Mobile Money — your key is sent to your email and this till unlocks automatically once payment clears.</p>
+        <label class="field"><span class="field__label">Email (for your key)</span><input class="field__input" id="purchase-email" type="email" autocomplete="email" /></label>
+        <label class="field"><span class="field__label">Name</span><input class="field__input" id="purchase-name" type="text" /></label>
+        <label class="field"><span class="field__label">Phone (optional)</span><input class="field__input" id="purchase-phone" type="tel" /></label>
+        <p class="field__note" id="purchase-status" role="status" aria-live="polite"></p>
+      </div>
+      <footer class="modal__footer">
+        <p class="modal__error" id="purchase-error" role="alert"></p>
+        <div class="modal__actions">
+          <button class="btn btn--secondary" id="purchase-check" type="button" hidden>Check payment</button>
+          <button class="btn btn--primary" id="purchase-pay" type="button">Pay with Mobile Money</button>
+        </div>
       </footer>
     </div>
   </div>

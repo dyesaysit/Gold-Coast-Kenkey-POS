@@ -255,6 +255,44 @@ function handleApi(req, res, urlPath) {
     return;
   }
 
+  // POST /api/license/purchase/start  (public) — begin a Mobile Money purchase
+  if (method === "POST" && parts[1] === "license" && parts[2] === "purchase" && parts[3] === "start" && parts.length === 4) {
+    readBody(req, function (body) {
+      var v = (body && body.value) || {};
+      var s = store.getSettings() || {};
+      gambot.purchaseStart(DATA_DIR, {
+        businessName: s.businessName || "", countryCode: s.countryCode || "GM",
+        contactName: v.contactName || "", contactEmail: v.contactEmail || "", contactPhone: v.contactPhone || ""
+      }).then(function (r) {
+        if (r.ok) { sendJson(res, 200, { ok: true, purchaseId: r.purchaseId, paymentUrl: r.paymentUrl, amount: r.amount, currency: r.currency }); }
+        else { sendJson(res, 400, { ok: false, error: r.message, code: r.code }); }
+      }).catch(function () { sendJson(res, 500, { ok: false, error: "Could not start the purchase." }); });
+    });
+    return;
+  }
+
+  // POST /api/license/purchase/status  (public) — poll a purchase; activates on paid
+  if (method === "POST" && parts[1] === "license" && parts[2] === "purchase" && parts[3] === "status" && parts.length === 4) {
+    readBody(req, function (body) {
+      var purchaseId = body && body.value && body.value.purchaseId;
+      if (!purchaseId) { sendJson(res, 400, { ok: false, error: "Missing purchase id." }); return; }
+      gambot.purchaseStatus(DATA_DIR, purchaseId).then(function (r) {
+        if (r.ok && r.status === "paid" && r.licenseKey) {
+          var s = store.getSettings() || {};
+          gambot.activate(DATA_DIR, r.licenseKey, { businessName: s.businessName || "", countryCode: s.countryCode || "GM" })
+            .then(function (a) {
+              if (a.ok) { sendJson(res, 200, { ok: true, status: "paid", license: licenseState() }); }
+              else { sendJson(res, 200, { ok: true, status: "paid", licenseKey: r.licenseKey, activateError: a.message }); }
+            });
+          return;
+        }
+        if (r.ok) { sendJson(res, 200, { ok: true, status: r.status }); }
+        else { sendJson(res, (r.code === "PURCHASE_NOT_FOUND" ? 404 : 400), { ok: false, error: r.message, code: r.code }); }
+      }).catch(function () { sendJson(res, 500, { ok: false, error: "Could not check payment." }); });
+    });
+    return;
+  }
+
   // POST /api/login  (public) — verify a PIN against the stored hash, issue token
   if (method === "POST" && parts[1] === "login" && parts.length === 2) {
     var ip = clientIp(req);

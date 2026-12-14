@@ -97,6 +97,18 @@
     elements.sfLicenseKey = document.getElementById("sf-license-key");
     elements.sfLicenseActivate = document.getElementById("sf-license-activate");
     elements.sfLicenseMove = document.getElementById("sf-license-move");
+    elements.lgBuy = document.getElementById("lg-buy");
+    elements.sfLicenseBuy = document.getElementById("sf-license-buy");
+    elements.purchaseModal = document.getElementById("purchase-modal");
+    elements.purchaseOverlay = document.getElementById("purchase-overlay");
+    elements.purchaseClose = document.getElementById("purchase-close");
+    elements.purchaseEmail = document.getElementById("purchase-email");
+    elements.purchaseName = document.getElementById("purchase-name");
+    elements.purchasePhone = document.getElementById("purchase-phone");
+    elements.purchasePay = document.getElementById("purchase-pay");
+    elements.purchaseCheck = document.getElementById("purchase-check");
+    elements.purchaseStatus = document.getElementById("purchase-status");
+    elements.purchaseError = document.getElementById("purchase-error");
     elements.setupSubmit = document.getElementById("setup-submit");
     // Currency labels driven from settings
     elements.pfPriceLabel = document.getElementById("pf-price-label");
@@ -1049,6 +1061,89 @@
     return global.Promise.resolve({ ok: false, message: "Moving a licence needs the desktop app." });
   }
 
+  // --- Self-serve Mobile Money purchase (DISABLED until GamBot is live) ----
+  // Flip CHOPCHOP_PURCHASE_ENABLED (or the constant below) to true once the
+  // other session confirms the purchase endpoints are live on production.
+  var PURCHASE_ENABLED = (global.CHOPCHOP_PURCHASE_ENABLED === true);
+  var purchasePollTimer = null;
+
+  function purchaseSupported() {
+    var data = global.GCK.data;
+    return PURCHASE_ENABLED && !!(data && data.isServerMode && data.isServerMode() && data.purchaseStart);
+  }
+  function showBuyButtons() {
+    var show = purchaseSupported();
+    if (elements.lgBuy) { elements.lgBuy.hidden = !show; }
+    if (elements.sfLicenseBuy) { elements.sfLicenseBuy.hidden = !show; }
+  }
+  function openPaymentUrl(url) {
+    if (global.chopchop && global.chopchop.openExternal) { global.chopchop.openExternal(url); }
+    else { global.open(url, "_blank", "noopener"); }
+  }
+  function openPurchaseModal() {
+    if (!purchaseSupported() || !elements.purchaseModal) { return; }
+    elements.purchaseError.textContent = "";
+    elements.purchaseStatus.textContent = "";
+    elements.purchaseName.value = (state.settings && state.settings.businessName) || "";
+    elements.purchasePhone.value = (state.settings && state.settings.phone) || "";
+    if (elements.purchaseCheck) { elements.purchaseCheck.hidden = true; }
+    elements.purchaseModal.hidden = false;
+    elements.purchaseEmail.focus();
+  }
+  function closePurchaseModal() { if (elements.purchaseModal) { elements.purchaseModal.hidden = true; } stopPurchasePolling(); }
+  function stopPurchasePolling() { if (purchasePollTimer) { global.clearInterval(purchasePollTimer); purchasePollTimer = null; } }
+
+  function startPurchase() {
+    var email = elements.purchaseEmail.value.trim();
+    if (!/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(email)) { elements.purchaseError.textContent = "Enter a valid email so we can send your key."; return; }
+    elements.purchaseError.textContent = "";
+    elements.purchaseStatus.textContent = "Starting…";
+    elements.purchasePay.disabled = true;
+    global.GCK.data.purchaseStart({ contactEmail: email, contactName: elements.purchaseName.value.trim(), contactPhone: elements.purchasePhone.value.trim() })
+      .then(function (r) {
+        elements.purchasePay.disabled = false;
+        if (!r.ok) { elements.purchaseError.textContent = r.message || "Could not start the purchase."; elements.purchaseStatus.textContent = ""; return; }
+        try { global.localStorage.setItem("gckpos.purchaseId", r.purchaseId); } catch (e) { /* ignore */ }
+        openPaymentUrl(r.paymentUrl);
+        elements.purchaseStatus.textContent = "Payment page opened in your browser. Pay " + (r.currency || "GMD") + " " + (r.amount || 5000) + " by Mobile Money — this unlocks automatically once it clears.";
+        if (elements.purchaseCheck) { elements.purchaseCheck.hidden = false; }
+        startPurchasePolling(r.purchaseId);
+      });
+  }
+  function pollPurchaseOnce(purchaseId, quiet) {
+    return global.GCK.data.purchaseStatus(purchaseId).then(function (r) {
+      if (r.ok && r.status === "paid") {
+        stopPurchasePolling();
+        try { global.localStorage.removeItem("gckpos.purchaseId"); } catch (e) { /* ignore */ }
+        showToast("Payment received — licence activated!");
+        if (elements.purchaseModal) { elements.purchaseModal.hidden = true; }
+        licenseUnlocked();
+        return;
+      }
+      if (quiet) { return; }
+      if (r.ok && r.status === "failed") { elements.purchaseStatus.textContent = "Payment not completed yet. If you've paid, tap “Check payment”."; }
+      else if (r.ok) { elements.purchaseStatus.textContent = "Waiting for payment…"; }
+      else { elements.purchaseError.textContent = r.message || ""; }
+    });
+  }
+  function startPurchasePolling(purchaseId) {
+    stopPurchasePolling();
+    purchasePollTimer = global.setInterval(function () { pollPurchaseOnce(purchaseId, false); }, 5000);
+  }
+  function checkPaymentNow() {
+    var id = null; try { id = global.localStorage.getItem("gckpos.purchaseId"); } catch (e) { /* ignore */ }
+    if (!id) { elements.purchaseError.textContent = "No pending purchase found on this PC."; return; }
+    elements.purchaseStatus.textContent = "Checking…";
+    pollPurchaseOnce(id, false);
+  }
+  // On start-up, quietly resume a purchase left pending (e.g. app was closed
+  // mid-payment), so it unlocks when the payment clears.
+  function resumePendingPurchase() {
+    if (!purchaseSupported()) { return; }
+    var id = null; try { id = global.localStorage.getItem("gckpos.purchaseId"); } catch (e) { /* ignore */ }
+    if (id) { pollPurchaseOnce(id, true); }
+  }
+
   // Record that the app ran now, so the trial's clock-rollback check has a fresh
   // baseline. Only writes when the timestamp actually moves forward.
   function touchLicenseSeen() {
@@ -1080,6 +1175,7 @@
       elements.licenseGate.hidden = false;
       elements.lgError.textContent = "";
       elements.lgKey.value = "";
+      showBuyButtons();
       elements.lgKey.focus();
     }
   }
@@ -1160,6 +1256,12 @@
     elements.setupSubmit.addEventListener("click", completeSetup);
     if (elements.lgActivate) { elements.lgActivate.addEventListener("click", submitLicenseGate); }
     if (elements.lgMove) { elements.lgMove.addEventListener("click", moveLicenseGate); }
+    if (elements.lgBuy) { elements.lgBuy.addEventListener("click", openPurchaseModal); }
+    if (elements.sfLicenseBuy) { elements.sfLicenseBuy.addEventListener("click", openPurchaseModal); }
+    if (elements.purchasePay) { elements.purchasePay.addEventListener("click", startPurchase); }
+    if (elements.purchaseCheck) { elements.purchaseCheck.addEventListener("click", checkPaymentNow); }
+    if (elements.purchaseClose) { elements.purchaseClose.addEventListener("click", closePurchaseModal); }
+    if (elements.purchaseOverlay) { elements.purchaseOverlay.addEventListener("click", closePurchaseModal); }
     if (elements.lgKey) {
       elements.lgKey.addEventListener("keydown", function (event) {
         if (event.key === "Enter") { submitLicenseGate(); }
@@ -4025,6 +4127,7 @@
     if (elements.sfLicenseRow) { elements.sfLicenseRow.hidden = (st.status === "licensed"); }
     if (elements.sfLicenseMove) { elements.sfLicenseMove.hidden = true; }
     if (elements.sfLicenseKey) { elements.sfLicenseKey.value = ""; }
+    showBuyButtons();
   }
 
   function resetBackupSelection() {
@@ -5050,6 +5153,7 @@
       showLogin();
     }
     renderTrialBanner();
+    resumePendingPurchase();
   }
 
   // Decide local vs server mode and prime the cache before the app renders.

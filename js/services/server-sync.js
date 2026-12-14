@@ -160,6 +160,30 @@
       })
       .catch(function () { return { ok: false, message: "Could not reach the server." }; });
   }
+  // Start a Mobile Money purchase; resolves with { ok, purchaseId, paymentUrl, amount, currency }.
+  function purchaseStart(details) {
+    return global.fetch("/api/license/purchase/start", { method: "POST", headers: jsonHeaders(), body: JSON.stringify(details || {}) })
+      .then(function (res) { return res.json().catch(function () { return {}; }).then(function (b) { return { res: res, b: b }; }); })
+      .then(function (r) {
+        if (r.res.ok && r.b.ok) { return { ok: true, purchaseId: r.b.purchaseId, paymentUrl: r.b.paymentUrl, amount: r.b.amount, currency: r.b.currency }; }
+        return { ok: false, message: (r.b && r.b.error) || "Could not start the purchase.", code: r.b && r.b.code };
+      })
+      .catch(function () { return { ok: false, message: "Could not reach the server." }; });
+  }
+  // Poll a purchase; on paid the server activates and licenseInfo refreshes.
+  function purchaseStatus(purchaseId) {
+    return global.fetch("/api/license/purchase/status", { method: "POST", headers: jsonHeaders(), body: JSON.stringify({ purchaseId: purchaseId }) })
+      .then(function (res) { return res.json().catch(function () { return {}; }).then(function (b) { return { res: res, b: b }; }); })
+      .then(function (r) {
+        if (r.res.ok && r.b.ok) {
+          if (r.b.license) { licenseInfo = r.b.license; }
+          return { ok: true, status: r.b.status, license: r.b.license || null };
+        }
+        return { ok: false, message: (r.b && r.b.error) || "Could not check payment.", code: r.b && r.b.code };
+      })
+      .catch(function () { return { ok: false, message: "Could not reach the server." }; });
+  }
+
   // Self-service move of an existing key to THIS PC (frees the old device).
   function move(key) {
     return global.fetch("/api/license/move", { method: "POST", headers: jsonHeaders(), body: JSON.stringify({ key: key }) })
@@ -327,6 +351,8 @@
     refreshLicense: fetchLicense,
     activate: activate,
     move: move,
+    purchaseStart: purchaseStart,
+    purchaseStatus: purchaseStatus,
     completeSale: completeSale,
     fetchServerBackup: fetchServerBackup,
     restoreOnServer: restoreOnServer
