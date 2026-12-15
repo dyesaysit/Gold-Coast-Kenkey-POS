@@ -23,6 +23,7 @@
     "appId": "com.chopchop.pos",
     "productName": "Chop Chop POS",
     "asar": false,
+    "extraMetadata": { "name": "chop-chop-pos" },
     "files": [
       "electron/**",
       "server/**",
