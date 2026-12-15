@@ -13,6 +13,7 @@
 var http = require("node:http");
 var fs = require("node:fs");
 var path = require("node:path");
+var os = require("node:os");
 var db = require("./db.js");
 var license = require("./license.js");
 var gambot = require("./gambot-license.js");
@@ -220,6 +221,25 @@ function handleApi(req, res, urlPath) {
   // GET /api/license  (public) — current trial/licence status
   if (method === "GET" && parts[1] === "license" && parts.length === 2) {
     sendJson(res, 200, { ok: true, license: licenseState() });
+    return;
+  }
+
+  // GET /api/network  (public) — whether Wi-Fi/LAN access is on and, if so, the
+  // till's LAN IPv4 so phones & other PCs can open the POS in a browser. The
+  // client composes the full URL using its own connection port.
+  if (method === "GET" && parts[1] === "network" && parts.length === 2) {
+    var lanIp = null;
+    if (LAN_ENABLED) {
+      var nets = os.networkInterfaces();
+      var ifKeys = Object.keys(nets);
+      for (var ni = 0; ni < ifKeys.length && !lanIp; ni++) {
+        var list = nets[ifKeys[ni]] || [];
+        for (var nj = 0; nj < list.length; nj++) {
+          if (list[nj].family === "IPv4" && !list[nj].internal) { lanIp = list[nj].address; break; }
+        }
+      }
+    }
+    sendJson(res, 200, { ok: true, lanEnabled: LAN_ENABLED, address: lanIp });
     return;
   }
 

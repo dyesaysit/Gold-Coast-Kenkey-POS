@@ -224,6 +224,14 @@
       .catch(function () { serverMode = false; return { serverMode: false }; });
   }
 
+  // Wi-Fi/LAN connection info for the "Connect phones & other PCs" card.
+  // Resolves to null (never rejects) so the UI can degrade gracefully.
+  function networkInfo() {
+    return global.fetch("/api/network")
+      .then(function (res) { return res.ok ? res.json() : null; })
+      .catch(function () { return null; });
+  }
+
   // Confirm a stored token is still valid server-side (it dies on a server
   // restart). Clears it if not, so the app falls back to the login screen.
   function validateToken() {
@@ -353,6 +361,7 @@
     move: move,
     purchaseStart: purchaseStart,
     purchaseStatus: purchaseStatus,
+    networkInfo: networkInfo,
     completeSale: completeSale,
     fetchServerBackup: fetchServerBackup,
     restoreOnServer: restoreOnServer

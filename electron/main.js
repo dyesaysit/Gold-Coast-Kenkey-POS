@@ -24,6 +24,20 @@ var spawn = require("node:child_process").spawn;
 ipcMain.on("open-external", function (event, url) {
   if (typeof url === "string" && /^https?:\/\//i.test(url)) { shell.openExternal(url); }
 });
+
+// Turn Wi-Fi/LAN access on or off from the Settings screen (mirrors the Phones
+// menu). Rebinds the server without reloading the window so the admin stays on
+// Settings and the connection link appears in place. Resolves { ok, enabled }.
+ipcMain.handle("set-phone-access", function (event, enabled) {
+  var host = enabled ? "0.0.0.0" : "127.0.0.1";
+  var p = readPrefs();
+  p.allowPhones = !!enabled;
+  writePrefs(p);
+  return rebindServer(host).then(function () { buildMenu(); return { ok: true, enabled: !!enabled }; });
+});
+
+// Open the big scannable QR window (same as Phones > Show phone address).
+ipcMain.on("show-phone-qr", function () { showPhoneAddress(); });
 var path = require("node:path");
 var http = require("node:http");
 var net = require("node:net");
@@ -120,11 +134,17 @@ function createWindow() {
   win.on("closed", function () { win = null; });
 }
 
-function restartServerWithHost(host) {
+// Rebind the server to a new host (localhost vs LAN). Kills and respawns the
+// child, resolving when it is healthy again. Does NOT reload the window.
+function rebindServer(host) {
   serverHost = host;
   if (serverProc) { try { serverProc.kill(); } catch (e) { /* ignore */ } }
   serverProc = startServer(serverPort, host);
-  waitForHealth(serverPort, 40).then(function () { if (win) { win.reload(); } });
+  return waitForHealth(serverPort, 40);
+}
+
+function restartServerWithHost(host) {
+  rebindServer(host).then(function () { if (win) { win.reload(); } });
 }
 
 function showPhoneAddress() {

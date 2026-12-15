@@ -420,6 +420,27 @@
           <p class="field__note">New PC or replacing a dead one? Enter the same key and Activate — if it’s tied to the old PC, a “Move licence to this PC” button appears to transfer it (once every 14 days).</p>
         </div>
       </section>
+      <section class="settings-backup" id="sf-devices-card" aria-labelledby="devices-settings-title" hidden>
+        <div>
+          <h3 class="settings-backup__title" id="devices-settings-title">Connect phones &amp; other PCs</h3>
+          <p class="manage__hint" id="sf-devices-status">—</p>
+        </div>
+        <label class="settings-tables__toggle">
+          <input type="checkbox" id="sf-devices-toggle" />
+          <span>Allow phones &amp; other PCs on this Wi-Fi</span>
+        </label>
+        <div id="sf-devices-link-row" class="settings-tables__count-row" hidden>
+          <label class="field settings-tables__count">
+            <span class="field__label">Open this link in any phone or PC browser on the same Wi-Fi</span>
+            <input class="field__input" id="sf-devices-link" type="text" readonly spellcheck="false" />
+          </label>
+          <div class="settings-backup__actions">
+            <button class="btn btn--secondary" id="sf-devices-copy" type="button">Copy link</button>
+            <button class="btn btn--secondary" id="sf-devices-qr" type="button">Show QR code</button>
+          </div>
+        </div>
+        <p class="field__note">Turn this on to let staff use the till from their own phone or another PC on the same Wi-Fi — they open the link (or scan the QR) and sign in with their PIN. Turning it on restarts the connection, so you may need to sign in again.</p>
+      </section>
       <section class="settings-backup" aria-labelledby="backup-title">
         <div>
           <h3 class="settings-backup__title" id="backup-title">Backup &amp; Restore</h3>

@@ -1299,6 +1299,47 @@
         });
       });
     }
+    var devToggle = document.getElementById("sf-devices-toggle");
+    if (devToggle) {
+      devToggle.addEventListener("change", function () {
+        if (!global.chopchop || !global.chopchop.setPhoneAccess) { return; }
+        if (!isAdmin()) { devToggle.checked = !devToggle.checked; showToast("Admin access is required."); return; }
+        var want = devToggle.checked;
+        var st = document.getElementById("sf-devices-status");
+        if (st) { st.textContent = want ? "Turning on…" : "Turning off…"; }
+        devToggle.disabled = true;
+        global.chopchop.setPhoneAccess(want).then(function () {
+          devToggle.disabled = false;
+          renderDevices();
+          showToast(want ? "Wi-Fi access is on. You may need to sign in again." : "Wi-Fi access is off.");
+        }, function () {
+          devToggle.disabled = false;
+          renderDevices();
+          showToast("Could not change Wi-Fi access.");
+        });
+      });
+    }
+    var devCopy = document.getElementById("sf-devices-copy");
+    if (devCopy) {
+      devCopy.addEventListener("click", function () {
+        var inp = document.getElementById("sf-devices-link");
+        if (!inp || !inp.value) { return; }
+        inp.focus(); inp.select();
+        var done = function () { showToast("Link copied."); };
+        try {
+          if (global.navigator && global.navigator.clipboard && global.navigator.clipboard.writeText) {
+            global.navigator.clipboard.writeText(inp.value).then(done, function () { try { global.document.execCommand("copy"); done(); } catch (e) { /* ignore */ } });
+          } else { global.document.execCommand("copy"); done(); }
+        } catch (e) { /* ignore */ }
+      });
+    }
+    var devQr = document.getElementById("sf-devices-qr");
+    if (devQr) {
+      devQr.addEventListener("click", function () {
+        if (global.chopchop && global.chopchop.showPhoneQR) { global.chopchop.showPhoneQR(); }
+        else { showToast("QR is available in the desktop app."); }
+      });
+    }
     elements.setupLogoChoose.addEventListener("click", function () { elements.setupLogoFile.click(); });
     elements.setupLogoRemove.addEventListener("click", function () { setSetupLogo(""); });
     elements.setupLogoFile.addEventListener("change", function (event) {
@@ -4101,6 +4142,42 @@
     refreshTablesSettings();
     renderTaxSettings();
     renderLicenseSettings();
+    renderDevices();
+  }
+
+  // Settings > Connect phones & other PCs: show the Wi-Fi link so staff can open
+  // the till from their own phone or another PC. Desktop (server) mode only — in
+  // a plain browser there is no server to share, so the card stays hidden.
+  function renderDevices() {
+    var card = document.getElementById("sf-devices-card");
+    if (!card) { return; }
+    var d = global.GCK.data;
+    var canShare = !!(d && d.isServerMode && d.isServerMode() && d.networkInfo &&
+      global.chopchop && global.chopchop.setPhoneAccess);
+    if (!canShare) { card.hidden = true; return; }
+    card.hidden = false;
+    d.networkInfo().then(applyDevices);
+  }
+
+  function applyDevices(info) {
+    var toggle = document.getElementById("sf-devices-toggle");
+    var status = document.getElementById("sf-devices-status");
+    var linkRow = document.getElementById("sf-devices-link-row");
+    var linkInput = document.getElementById("sf-devices-link");
+    var on = !!(info && info.lanEnabled);
+    if (toggle) { toggle.checked = on; }
+    var url = (on && info && info.address) ? ("http://" + info.address + ":" + global.location.port) : null;
+    if (on && url) {
+      if (status) { status.textContent = "On — other devices on this Wi-Fi can connect."; }
+      if (linkInput) { linkInput.value = url; }
+      if (linkRow) { linkRow.hidden = false; }
+    } else if (on) {
+      if (status) { status.textContent = "On, but no Wi-Fi address was found. Connect the till to Wi-Fi."; }
+      if (linkRow) { linkRow.hidden = true; }
+    } else {
+      if (status) { status.textContent = "Off — only this PC can use the till."; }
+      if (linkRow) { linkRow.hidden = true; }
+    }
   }
 
   // Settings > License: show the current status and let a trial user activate a
