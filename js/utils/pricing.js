@@ -92,6 +92,74 @@
     return money.roundMoney(paid - total);
   }
 
+  /**
+   * Keep only usable tax components: something with a name and a positive rate.
+   * Inactive components (active === false) are dropped.
+   */
+  function activeTaxComponents(components) {
+    var list = Array.isArray(components) ? components : [];
+    var out = [];
+    for (var i = 0; i < list.length; i++) {
+      var c = list[i];
+      if (!c || c.active === false) { continue; }
+      var rate = Number(c.rate) || 0;
+      if (rate <= 0) { continue; }
+      out.push({ name: String(c.name || "Tax"), rate: rate });
+    }
+    return out;
+  }
+
+  /**
+   * Break a goods subtotal into its tax components.
+   *
+   * Two modes, matching how African VAT is quoted in practice:
+   *   - exclusive: the subtotal is tax-free and each component is added on top
+   *     (base = subtotal, tax = subtotal x rate).
+   *   - inclusive: the subtotal already contains the tax, so the taxable base is
+   *     backed out (base = subtotal / (1 + totalRate)) and the tax is the
+   *     difference. Ghana and Gambia both allow VAT-inclusive shelf prices.
+   *
+   * Ghana's 2026 VAT (VAT 15% + NHIL 2.5% + GETFund 2.5%, all on the same base)
+   * is expressed as three components; Gambia is a single 15% component.
+   *
+   * Per-component amounts are rounded and the tax total is their sum, so the
+   * printed lines always add up to the tax charged.
+   *
+   * @param {number} subtotal - goods subtotal (delivery fees are not taxed).
+   * @param {Array} components - [{ name, rate }] where rate is a percentage.
+   * @param {boolean} inclusive - true if the subtotal already includes the tax.
+   * @returns {{ base:number, taxTotal:number, inclusive:boolean, lines:Array }}
+   */
+  function calculateTax(subtotal, components, inclusive) {
+    var sub = Number(subtotal) || 0;
+    var list = activeTaxComponents(components);
+    var totalRate = 0;
+    for (var i = 0; i < list.length; i++) { totalRate += list[i].rate; }
+    if (totalRate <= 0 || sub <= 0) {
+      return { base: money.roundMoney(sub), taxTotal: 0, inclusive: !!inclusive, lines: [] };
+    }
+    // rawBase is the untaxed value; for inclusive prices it is backed out of the
+    // tax-inclusive subtotal. The tax total is rounded from the combined rate so
+    // it is exact (e.g. 20% of GH25 = GH5.00, never GH5.01), then split across
+    // the components with the last one absorbing any 1-pesewa rounding remainder.
+    var rawBase = inclusive ? (sub / (1 + totalRate / 100)) : sub;
+    var taxTotal = money.roundMoney(rawBase * (totalRate / 100));
+    var lines = [];
+    var allocated = 0;
+    for (var j = 0; j < list.length; j++) {
+      var amount;
+      if (j < list.length - 1) {
+        amount = money.roundMoney(rawBase * (list[j].rate / 100));
+        allocated = money.roundMoney(allocated + amount);
+      } else {
+        amount = money.roundMoney(taxTotal - allocated); // last line closes the total
+      }
+      lines.push({ name: list[j].name, rate: list[j].rate, amount: amount });
+    }
+    var finalBase = inclusive ? money.roundMoney(sub - taxTotal) : money.roundMoney(sub);
+    return { base: finalBase, taxTotal: taxTotal, inclusive: !!inclusive, lines: lines };
+  }
+
   global.GCK = global.GCK || {};
   global.GCK.pricing = {
     calculateExtrasTotal: calculateExtrasTotal,
@@ -99,6 +167,8 @@
     calculateLineTotal: calculateLineTotal,
     calculateCartSubtotal: calculateCartSubtotal,
     calculateSaleTotal: calculateSaleTotal,
-    calculateChange: calculateChange
+    calculateChange: calculateChange,
+    activeTaxComponents: activeTaxComponents,
+    calculateTax: calculateTax
   };
 })(window);

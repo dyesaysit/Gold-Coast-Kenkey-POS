@@ -17,12 +17,38 @@
   <link rel="stylesheet" href="css/responsive.css" />
 </head>
 <body>
+  <!-- Trial countdown, shown on login/POS while a free trial is running. -->
+  <div class="trial-banner" id="trial-banner" role="status" hidden></div>
+
+  <!-- LICENSE GATE: shown when a free trial has ended and no key is on file. -->
+  <section class="login license-gate" id="license-gate" hidden aria-label="License required">
+    <div class="login__card">
+      <h1 class="login__business">Your free trial has ended</h1>
+      <p class="login__prompt">Enter your licence key to continue using Chop Chop POS. Your data is safe and will still be here.</p>
+      <p class="login__prompt login__prompt--muted">Chop Chop POS Licence — D5000 (approx. $75), one-time, lifetime. One till per key, movable to a replacement PC.</p>
+      <label class="field">
+        <span class="field__label">License key</span>
+        <input class="field__input" id="lg-key" type="text" autocomplete="off" placeholder="XXXXX-XXXXX-XXXXX-XXXXX" spellcheck="false" />
+      </label>
+      <p class="login__error" id="lg-error" role="alert"></p>
+      <button class="btn btn--primary btn--block" id="lg-activate" type="button">Activate</button>
+      <button class="btn btn--secondary btn--block" id="lg-move" type="button" hidden>Move licence to this PC</button>
+      <button class="btn btn--accent btn--block" id="lg-buy" type="button" hidden>Buy a licence (Mobile Money)</button>
+      <p class="field__note">Replacing a dead PC? Enter the same key and choose “Move licence to this PC”.</p>
+    </div>
+  </section>
+
   <!-- FIRST-RUN SETUP: shown once, before any account/settings exist. -->
   <section class="login setup-view" id="setup-view" hidden aria-label="First-time setup">
     <div class="login__card setup-card">
       <h1 class="login__business">Set up your POS</h1>
       <p class="login__prompt">A few details to get your business started.</p>
       <form class="setup-form" id="setup-form" novalidate>
+        <label class="field">
+          <span class="field__label">License key <span class="field__optional">(optional)</span></span>
+          <input class="field__input" id="setup-license" type="text" autocomplete="off" placeholder="XXXXX-XXXXX-XXXXX-XXXXX" spellcheck="false" />
+          <span class="field__note">Enter your license key to activate, or leave blank to start a 30-day free trial.</span>
+        </label>
         <label class="field">
           <span class="field__label">Restaurant / business name</span>
           <input class="field__input" id="setup-business-name" type="text" autocomplete="off" />
@@ -35,6 +61,16 @@
           <label class="field">
             <span class="field__label">Confirm PIN</span>
             <input class="field__input" id="setup-pin-confirm" type="password" inputmode="numeric" autocomplete="off" />
+          </label>
+        </div>
+        <div class="setup-form__row">
+          <label class="field">
+            <span class="field__label">Country</span>
+            <select class="field__input" id="setup-country"></select>
+          </label>
+          <label class="field">
+            <span class="field__label">Currency</span>
+            <select class="field__input" id="setup-currency"></select>
           </label>
         </div>
         <div class="setup-form__row">
@@ -154,6 +190,11 @@
 
       <!-- Cart -->
       <aside class="cart" id="cart" aria-label="Cart">
+        <!-- Dine-in only: shows which table this bill belongs to. -->
+        <div class="cart-table-banner" id="cart-table-banner" hidden>
+          <span id="cart-table-name">Table</span>
+          <button class="btn btn--secondary cart-table-banner__back" id="cart-table-back" type="button">← Tables</button>
+        </div>
         <h2 class="cart__title">Cart <span class="cart__count" id="cart-count" aria-live="polite">0</span></h2>
         <ul class="cart__items" id="cart-items">
           <!-- Cart lines are rendered by app.js -->
@@ -194,6 +235,16 @@
         </button>
       </div>
     </main>
+
+    <!-- Dine-in: tables grid. Shown only in dine-in mode. Tap a table to open
+         its running tab and go to the POS screen. -->
+    <section class="tables-view" id="tables-view" hidden aria-label="Tables">
+      <div class="tables-view__head">
+        <h2 class="section-title">Tables</h2>
+        <p class="tables-view__hint">Tap a table to open its bill. Free tables are grey; open tables show a running total.</p>
+      </div>
+      <div class="tables-grid" id="tables-grid"></div>
+    </section>
 
     <!-- Product & inventory management (Supervisor/Admin). Hidden by default;
          shown when the Products or Inventory section is selected. -->
@@ -277,15 +328,119 @@
         </div>
         <label class="field"><span class="field__label">Phone</span><input class="field__input" id="sf-phone" type="tel" /></label>
         <label class="field"><span class="field__label">Address</span><input class="field__input" id="sf-address" type="text" /></label>
+        <label class="field"><span class="field__label">Country</span><select class="field__input" id="sf-country"></select></label>
+        <label class="field"><span class="field__label">Currency</span><select class="field__input" id="sf-currency"></select></label>
         <label class="field"><span class="field__label">Currency code</span><input class="field__input" id="sf-currency-code" type="text" maxlength="8" /></label>
         <label class="field"><span class="field__label">Currency symbol</span><input class="field__input" id="sf-currency-symbol" type="text" maxlength="8" /></label>
         <label class="field"><span class="field__label">Receipt prefix</span><input class="field__input" id="sf-receipt-prefix" type="text" maxlength="12" /></label>
         <label class="field settings-form__wide"><span class="field__label">Receipt footer note</span><textarea class="field__input field__input--textarea" id="sf-receipt-footer" rows="3" maxlength="160"></textarea><span class="field__note">Shown at the bottom of every receipt.</span></label>
         <label class="field settings-form__wide"><span class="field__label">Extra receipt information</span><textarea class="field__input field__input--textarea" id="sf-receipt-extra-info" rows="3" maxlength="240"></textarea><span class="field__note">Optional business, tax, social-media, or service information shown below the address.</span></label>
         <label class="field"><span class="field__label">Thermal paper size</span><select class="field__input" id="sf-receipt-paper"><option value="80mm">80 mm (recommended)</option><option value="58mm">58 mm</option></select></label>
+        <label class="field"><span class="field__label">Colour theme</span><select class="field__input" id="sf-theme"><option value="warm">Kitchen Warm</option><option value="green">Heritage Green</option><option value="slate">Slate</option></select><span class="field__note">Changes the look across the whole app.</span></label>
         <p class="modal__error settings-form__wide" id="settings-error" role="alert"></p>
         <div class="settings-form__wide"><button class="btn btn--primary" id="settings-save" type="submit">Save settings</button></div>
       </form>
+      <section class="settings-backup" aria-labelledby="tables-settings-title">
+        <div>
+          <h3 class="settings-backup__title" id="tables-settings-title">Dine-in tables</h3>
+          <p class="manage__hint">Turn dine-in on to serve tables with running bills. Off = takeaway/counter only.</p>
+        </div>
+        <label class="settings-tables__toggle">
+          <input type="checkbox" id="sf-dinein-enabled" />
+          <span>Enable dine-in tables</span>
+        </label>
+        <div id="sf-tables-actions" hidden>
+          <label class="field settings-tables__count">
+            <span class="field__label">Number of tables</span>
+            <input class="field__input" id="sf-table-count" type="number" inputmode="numeric" min="1" max="200" />
+          </label>
+          <div class="settings-backup__actions">
+            <button class="btn btn--primary" id="tables-generate" type="button">Create tables</button>
+            <button class="btn btn--secondary" id="tables-manage" type="button">Rename / remove tables</button>
+          </div>
+          <p class="field__note" id="sf-tables-count"></p>
+        </div>
+      </section>
+      <section class="settings-backup" aria-labelledby="tax-settings-title">
+        <div>
+          <h3 class="settings-backup__title" id="tax-settings-title">Tax (VAT / levies)</h3>
+          <p class="manage__hint">Turn tax on only if your business is registered to charge it. You can add more than one tax (for example Ghana's VAT, NHIL and GETFund).</p>
+        </div>
+        <label class="settings-tables__toggle">
+          <input type="checkbox" id="sf-tax-enabled" />
+          <span>Charge tax on sales</span>
+        </label>
+        <div id="sf-tax-actions" hidden>
+          <div class="settings-tax__controls">
+            <label class="field">
+              <span class="field__label">Load a country preset</span>
+              <select class="field__input" id="sf-tax-preset">
+                <option value="custom">Choose a preset…</option>
+                <option value="ghana-2026">Ghana — VAT 15% + NHIL 2.5% + GETFund 2.5% (20%)</option>
+                <option value="ghana-single">Ghana — VAT 20% (single line)</option>
+                <option value="gambia">Gambia — VAT 15%</option>
+                <option value="nigeria">Nigeria — VAT 7.5%</option>
+                <option value="kenya">Kenya — VAT 16%</option>
+                <option value="south-africa">South Africa — VAT 15%</option>
+              </select>
+            </label>
+            <label class="field">
+              <span class="field__label">How prices are set</span>
+              <select class="field__input" id="sf-tax-inclusive">
+                <option value="exclusive">Tax is added to the price</option>
+                <option value="inclusive">Prices already include tax</option>
+              </select>
+            </label>
+          </div>
+          <div class="settings-tax__list-head">
+            <span class="field__label">Taxes charged</span>
+          </div>
+          <div id="sf-tax-components"></div>
+          <div class="settings-backup__actions">
+            <button class="btn btn--secondary" id="sf-tax-add" type="button">Add another tax</button>
+          </div>
+          <p class="field__note" id="sf-tax-summary"></p>
+        </div>
+      </section>
+      <section class="settings-backup" aria-labelledby="license-settings-title">
+        <div>
+          <h3 class="settings-backup__title" id="license-settings-title">License</h3>
+          <p class="manage__hint" id="sf-license-status">—</p>
+        </div>
+        <div id="sf-license-row" class="settings-tables__count-row">
+          <label class="field settings-tables__count">
+            <span class="field__label">License key</span>
+            <input class="field__input" id="sf-license-key" type="text" autocomplete="off" placeholder="XXXXX-XXXXX-XXXXX-XXXXX" spellcheck="false" />
+          </label>
+          <div class="settings-backup__actions">
+            <button class="btn btn--primary" id="sf-license-activate" type="button">Activate licence</button>
+            <button class="btn btn--secondary" id="sf-license-move" type="button" hidden>Move licence to this PC</button>
+            <button class="btn btn--accent" id="sf-license-buy" type="button" hidden>Buy a licence (Mobile Money)</button>
+          </div>
+          <p class="field__note">New PC or replacing a dead one? Enter the same key and Activate — if it’s tied to the old PC, a “Move licence to this PC” button appears to transfer it (once every 14 days).</p>
+        </div>
+      </section>
+      <section class="settings-backup" id="sf-devices-card" aria-labelledby="devices-settings-title" hidden>
+        <div>
+          <h3 class="settings-backup__title" id="devices-settings-title">Connect phones &amp; other PCs</h3>
+          <p class="manage__hint" id="sf-devices-status">—</p>
+        </div>
+        <label class="settings-tables__toggle">
+          <input type="checkbox" id="sf-devices-toggle" />
+          <span>Allow phones &amp; other PCs on this Wi-Fi</span>
+        </label>
+        <div id="sf-devices-link-row" class="settings-tables__count-row" hidden>
+          <label class="field settings-tables__count">
+            <span class="field__label">Open this link in any phone or PC browser on the same Wi-Fi</span>
+            <input class="field__input" id="sf-devices-link" type="text" readonly spellcheck="false" />
+          </label>
+          <div class="settings-backup__actions">
+            <button class="btn btn--secondary" id="sf-devices-copy" type="button">Copy link</button>
+            <button class="btn btn--secondary" id="sf-devices-qr" type="button">Show QR code</button>
+          </div>
+        </div>
+        <p class="field__note">Turn this on to let staff use the till from their own phone or another PC on the same Wi-Fi — they open the link (or scan the QR) and sign in with their PIN. Turning it on restarts the connection, so you may need to sign in again.</p>
+      </section>
       <section class="settings-backup" aria-labelledby="backup-title">
         <div>
           <h3 class="settings-backup__title" id="backup-title">Backup &amp; Restore</h3>
@@ -351,6 +506,45 @@
       </article>
     </section>
 
+    <section class="manage reports tax-report" id="tax-view" hidden aria-labelledby="tax-title">
+      <div class="manage__bar">
+        <h2 class="section-title" id="tax-title">Tax Report</h2>
+        <div class="page-header__actions reports__page-actions">
+          <button class="btn btn--primary" id="tax-print" type="button">Print report</button>
+          <button class="btn btn--secondary page-close" type="button">Close</button>
+        </div>
+      </div>
+      <p class="manage__hint" id="tax-disabled-note" hidden>Tax is currently turned off in Settings, so recent sales carry no tax. Figures below cover any period where tax was charged.</p>
+      <article class="reports__print-area" id="tax-print-area">
+        <header class="reports__print-header">
+          <h2 class="reports__business-name" id="tax-business-name"></h2>
+          <h3 class="reports__period-title" id="tax-period-title">Tax Report</h3>
+          <p class="reports__generated" id="tax-generated"></p>
+        </header>
+        <div class="reports__filters">
+          <label class="field reports__date-field"><span class="field__label">From date</span><input class="field__input" id="tax-from-native" type="date" /></label>
+          <label class="field reports__date-field"><span class="field__label">To date</span><input class="field__input" id="tax-to-native" type="date" /></label>
+          <button class="btn btn--accent" id="tax-apply" type="button">Apply dates</button>
+        </div>
+        <p class="modal__error reports__error" id="tax-error" role="alert"></p>
+        <div class="reports__metrics" aria-label="Tax totals">
+          <article class="report-card"><span class="report-card__label">Taxable sales (incl. tax)</span><strong class="report-card__value" id="tax-report-gross">0.00</strong></article>
+          <article class="report-card"><span class="report-card__label">Net of tax</span><strong class="report-card__value" id="tax-report-base">0.00</strong></article>
+          <article class="report-card"><span class="report-card__label">Tax collected</span><strong class="report-card__value" id="tax-report-total">0.00</strong></article>
+          <article class="report-card"><span class="report-card__label">Pricing basis</span><strong class="report-card__value report-card__value--sm" id="tax-report-mode">—</strong></article>
+        </div>
+        <p class="reports__generated" id="tax-report-count"></p>
+        <section class="report-panel" aria-labelledby="tax-breakdown-title">
+          <h3 class="report-panel__title" id="tax-breakdown-title">Tax due by type</h3>
+          <table class="tax-report__table">
+            <thead><tr><th scope="col">Tax</th><th scope="col">Rate</th><th scope="col" class="tax-report__num">Amount collected</th></tr></thead>
+            <tbody id="tax-report-body"></tbody>
+          </table>
+          <p class="report-panel__empty" id="tax-report-empty" hidden>No tax was charged in this period.</p>
+        </section>
+      </article>
+    </section>
+
     <section class="manage sales-history" id="sales-history-view" hidden aria-labelledby="sales-history-title">
       <div class="manage__bar">
         <div><h2 class="section-title" id="sales-history-title">Sales History</h2><p class="manage__hint">Completed sales and their original receipt details.</p></div>
@@ -393,6 +587,31 @@
       <footer class="modal__footer">
         <p class="modal__error" id="user-error" role="alert"></p>
         <div class="modal__actions"><button class="btn btn--secondary" id="user-cancel" type="button">Cancel</button><button class="btn btn--primary" id="user-save" type="button">Save user</button></div>
+      </footer>
+    </div>
+  </div>
+
+  <!-- Mobile Money licence purchase (hidden unless purchasing is enabled). -->
+  <div class="modal" id="purchase-modal" hidden role="dialog" aria-modal="true" aria-labelledby="purchase-title">
+    <div class="modal__overlay" id="purchase-overlay"></div>
+    <div class="modal__panel" role="document">
+      <header class="modal__header">
+        <h2 class="modal__title" id="purchase-title">Buy a Chop Chop POS Licence</h2>
+        <button class="modal__close" id="purchase-close" type="button" aria-label="Close">&#10005;</button>
+      </header>
+      <div class="modal__body">
+        <p class="field__note">D5000, one-time, lifetime. Pay by Mobile Money — your key is sent to your email and this till unlocks automatically once payment clears.</p>
+        <label class="field"><span class="field__label">Email (for your key)</span><input class="field__input" id="purchase-email" type="email" autocomplete="email" /></label>
+        <label class="field"><span class="field__label">Name</span><input class="field__input" id="purchase-name" type="text" /></label>
+        <label class="field"><span class="field__label">Phone (optional)</span><input class="field__input" id="purchase-phone" type="tel" /></label>
+        <p class="field__note" id="purchase-status" role="status" aria-live="polite"></p>
+      </div>
+      <footer class="modal__footer">
+        <p class="modal__error" id="purchase-error" role="alert"></p>
+        <div class="modal__actions">
+          <button class="btn btn--secondary" id="purchase-check" type="button" hidden>Check payment</button>
+          <button class="btn btn--primary" id="purchase-pay" type="button">Pay with Mobile Money</button>
+        </div>
       </footer>
     </div>
   </div>
@@ -606,6 +825,30 @@
     </div>
   </div>
 
+  <!-- Tables editor modal (Admin). Add / rename / remove dine-in tables. -->
+  <div class="modal" id="tables-modal" hidden role="dialog" aria-modal="true"
+       aria-labelledby="tables-modal-title">
+    <div class="modal__overlay" id="tables-overlay"></div>
+    <div class="modal__panel" role="document">
+      <header class="modal__header">
+        <h2 class="modal__title" id="tables-modal-title">Tables</h2>
+        <button class="modal__close" id="tables-close" type="button" aria-label="Close">&#10005;</button>
+      </header>
+      <div class="modal__body">
+        <p class="field__note">Name your tables. A table with an open bill cannot be removed — settle it first.</p>
+        <div class="cat-editor" id="tables-editor-list"></div>
+        <button class="btn btn--secondary" id="tables-add" type="button">+ Add table</button>
+        <p class="modal__error" id="tables-error" role="alert"></p>
+      </div>
+      <footer class="modal__footer">
+        <div class="modal__actions">
+          <button class="btn btn--secondary" id="tables-cancel" type="button">Cancel</button>
+          <button class="btn btn--primary" id="tables-save" type="button">Save tables</button>
+        </div>
+      </footer>
+    </div>
+  </div>
+
   <!-- Checkout modal (Cash / MoMo). Filled and controlled by app.js. -->
   <div class="modal" id="checkout-modal" hidden role="dialog" aria-modal="true"
        aria-labelledby="checkout-title">
@@ -617,6 +860,21 @@
       </header>
 
       <div class="modal__body">
+        <label class="field">
+          <span class="field__label">Delivery fee (optional)</span>
+          <input class="field__input" id="checkout-delivery-fee" type="number" min="0"
+                 step="0.01" inputmode="decimal" placeholder="0.00" />
+          <span class="field__note">Leave blank for walk-in / dine-in orders.</span>
+        </label>
+        <div class="checkout__row" id="checkout-subtotal-row" hidden>
+          <span id="checkout-subtotal-label">Items</span>
+          <span id="checkout-subtotal">0.00</span>
+        </div>
+        <div id="checkout-tax-rows" hidden></div>
+        <div class="checkout__row" id="checkout-delivery-row" hidden>
+          <span>Delivery fee</span>
+          <span id="checkout-delivery-display">0.00</span>
+        </div>
         <div class="checkout__row checkout__row--total">
           <span>Total</span>
           <span id="checkout-total">0.00</span>
@@ -639,6 +897,7 @@
             <input class="field__input" id="checkout-amount" type="number" min="0"
                    step="0.01" inputmode="decimal" />
           </label>
+          <div class="quick-cash" id="quick-cash" aria-label="Quick cash amounts"></div>
           <div class="checkout__row checkout__change">
             <span>Change</span>
             <span id="checkout-change">0.00</span>
@@ -732,6 +991,7 @@
   <script src="js/utils/pricing.js"></script>
   <script src="js/utils/validation.js"></script>
   <script src="js/data/seed-data.js"></script>
+  <script src="js/data/currencies.js"></script>
   <script src="js/services/storage-service.js"></script>
   <script src="js/services/pos-catalog-service.js"></script>
   <script src="js/services/backup-service.js"></script>
@@ -741,8 +1001,11 @@
   <script src="js/services/reports-service.js"></script>
   <script src="js/services/report-pdf-service.js"></script>
   <script src="js/services/auth-service.js"></script>
+  <script src="js/services/license-service.js"></script>
   <script src="js/services/receipt-reprint-service.js"></script>
   <script src="js/services/server-sync.js"></script>
+  <!-- Self-serve Mobile Money purchase: endpoints live on pos.gambotai.com (GM only). -->
+  <script>window.CHOPCHOP_PURCHASE_ENABLED = true;</script>
   <script src="js/app.js"></script>
 </body>
 </html>

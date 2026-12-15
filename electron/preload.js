@@ -7,4 +7,24 @@
  */
 "use strict";
 
-// No APIs are exposed to the page.
+var electron = require("electron");
+
+// Narrow, safe bridge: let the page open an EXTERNAL http(s) url in the user's
+// system browser (used for the Mobile Money payment page). Nothing else is
+// exposed. The main process validates the URL before opening.
+electron.contextBridge.exposeInMainWorld("chopchop", {
+  openExternal: function (url) {
+    if (typeof url === "string" && /^https?:\/\//i.test(url)) {
+      electron.ipcRenderer.send("open-external", url);
+    }
+  },
+  // Turn Wi-Fi/LAN access (phones & other PCs) on or off from Settings. The main
+  // process rebinds the server; resolves to { ok, enabled } once it is healthy.
+  setPhoneAccess: function (enabled) {
+    return electron.ipcRenderer.invoke("set-phone-access", enabled === true);
+  },
+  // Open the big scannable QR window for the current Wi-Fi address.
+  showPhoneQR: function () {
+    electron.ipcRenderer.send("show-phone-qr");
+  }
+});

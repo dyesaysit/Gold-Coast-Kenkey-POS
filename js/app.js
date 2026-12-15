@@ -41,7 +41,11 @@
     inventoryProducts: [],
     extras: [],
     cart: [],
-    activeCategoryId: "all"
+    activeCategoryId: "all",
+    serviceMode: "takeaway", // "takeaway" or "dinein"
+    tables: [],              // dine-in: [{ id, name, active }]
+    tableOrders: [],         // dine-in: open tabs [{ tableId, tableName, items, ... }]
+    activeTableId: null      // dine-in: the table whose tab is loaded into the cart
   };
 
   var currentUser = null; // session snapshot { id, name, role } or null
@@ -52,6 +56,8 @@
   var PIN_LOCK_MS = 30000;
   var IDLE_LOGOUT_MS = 15 * 60 * 1000; // auto-logout an unattended till
   var idleTimer = null;
+  var loginTimer = null; // debounces server-mode login (see serverAttemptLogin)
+  var tablesRefreshTimer = null; // polls open tabs while the Tables screen is open
   var activeNavKey = "pos"; // only the POS screen exists at this stage
 
   var elements = {};
@@ -65,11 +71,14 @@
 
     // First-run setup wizard
     elements.setupView = document.getElementById("setup-view");
+    elements.setupLicense = document.getElementById("setup-license");
     elements.setupBusinessName = document.getElementById("setup-business-name");
     elements.setupPin = document.getElementById("setup-pin");
     elements.setupPinConfirm = document.getElementById("setup-pin-confirm");
     elements.setupCurrencyCode = document.getElementById("setup-currency-code");
     elements.setupCurrencySymbol = document.getElementById("setup-currency-symbol");
+    elements.setupCurrency = document.getElementById("setup-currency");
+    elements.setupCountry = document.getElementById("setup-country");
     elements.setupPhone = document.getElementById("setup-phone");
     elements.setupAddress = document.getElementById("setup-address");
     elements.setupLogoPreview = document.getElementById("setup-logo-preview");
@@ -77,6 +86,29 @@
     elements.setupLogoChoose = document.getElementById("setup-logo-choose");
     elements.setupLogoRemove = document.getElementById("setup-logo-remove");
     elements.setupError = document.getElementById("setup-error");
+    elements.trialBanner = document.getElementById("trial-banner");
+    elements.licenseGate = document.getElementById("license-gate");
+    elements.lgKey = document.getElementById("lg-key");
+    elements.lgActivate = document.getElementById("lg-activate");
+    elements.lgMove = document.getElementById("lg-move");
+    elements.lgError = document.getElementById("lg-error");
+    elements.sfLicenseStatus = document.getElementById("sf-license-status");
+    elements.sfLicenseRow = document.getElementById("sf-license-row");
+    elements.sfLicenseKey = document.getElementById("sf-license-key");
+    elements.sfLicenseActivate = document.getElementById("sf-license-activate");
+    elements.sfLicenseMove = document.getElementById("sf-license-move");
+    elements.lgBuy = document.getElementById("lg-buy");
+    elements.sfLicenseBuy = document.getElementById("sf-license-buy");
+    elements.purchaseModal = document.getElementById("purchase-modal");
+    elements.purchaseOverlay = document.getElementById("purchase-overlay");
+    elements.purchaseClose = document.getElementById("purchase-close");
+    elements.purchaseEmail = document.getElementById("purchase-email");
+    elements.purchaseName = document.getElementById("purchase-name");
+    elements.purchasePhone = document.getElementById("purchase-phone");
+    elements.purchasePay = document.getElementById("purchase-pay");
+    elements.purchaseCheck = document.getElementById("purchase-check");
+    elements.purchaseStatus = document.getElementById("purchase-status");
+    elements.purchaseError = document.getElementById("purchase-error");
     elements.setupSubmit = document.getElementById("setup-submit");
     // Currency labels driven from settings
     elements.pfPriceLabel = document.getElementById("pf-price-label");
@@ -105,6 +137,11 @@
     elements.cartCount = document.getElementById("cart-count");
     elements.checkoutButton = document.getElementById("checkout-button");
     elements.cart = document.getElementById("cart");
+    elements.tablesView = document.getElementById("tables-view");
+    elements.tablesGrid = document.getElementById("tables-grid");
+    elements.cartTableBanner = document.getElementById("cart-table-banner");
+    elements.cartTableName = document.getElementById("cart-table-name");
+    elements.cartTableBack = document.getElementById("cart-table-back");
     elements.posCta = document.getElementById("pos-cta");
     elements.posCtaCount = document.getElementById("pos-cta-count");
     elements.posCtaTotal = document.getElementById("pos-cta-total");
@@ -116,9 +153,17 @@
     elements.checkoutOverlay = document.getElementById("checkout-overlay");
     elements.checkoutClose = document.getElementById("checkout-close");
     elements.checkoutTotal = document.getElementById("checkout-total");
+    elements.checkoutDeliveryFee = document.getElementById("checkout-delivery-fee");
+    elements.checkoutSubtotalRow = document.getElementById("checkout-subtotal-row");
+    elements.checkoutSubtotalLabel = document.getElementById("checkout-subtotal-label");
+    elements.checkoutSubtotal = document.getElementById("checkout-subtotal");
+    elements.checkoutTaxRows = document.getElementById("checkout-tax-rows");
+    elements.checkoutDeliveryRow = document.getElementById("checkout-delivery-row");
+    elements.checkoutDeliveryDisplay = document.getElementById("checkout-delivery-display");
     elements.payCash = document.getElementById("pay-cash");
     elements.payMomo = document.getElementById("pay-momo");
     elements.cashFields = document.getElementById("cash-fields");
+    elements.quickCash = document.getElementById("quick-cash");
     elements.momoFields = document.getElementById("momo-fields");
     elements.checkoutAmount = document.getElementById("checkout-amount");
     elements.checkoutChange = document.getElementById("checkout-change");
@@ -184,6 +229,27 @@
     elements.categoryError = document.getElementById("category-error");
     elements.categoryCancel = document.getElementById("category-cancel");
     elements.categorySave = document.getElementById("category-save");
+    elements.sfDineinEnabled = document.getElementById("sf-dinein-enabled");
+    elements.sfTablesActions = document.getElementById("sf-tables-actions");
+    elements.sfTableCount = document.getElementById("sf-table-count");
+    elements.sfTablesCount = document.getElementById("sf-tables-count");
+    elements.tablesGenerate = document.getElementById("tables-generate");
+    elements.tablesManage = document.getElementById("tables-manage");
+    elements.tablesModal = document.getElementById("tables-modal");
+    elements.sfTaxEnabled = document.getElementById("sf-tax-enabled");
+    elements.sfTaxActions = document.getElementById("sf-tax-actions");
+    elements.sfTaxPreset = document.getElementById("sf-tax-preset");
+    elements.sfTaxInclusive = document.getElementById("sf-tax-inclusive");
+    elements.sfTaxComponents = document.getElementById("sf-tax-components");
+    elements.sfTaxAdd = document.getElementById("sf-tax-add");
+    elements.sfTaxSummary = document.getElementById("sf-tax-summary");
+    elements.tablesOverlay = document.getElementById("tables-overlay");
+    elements.tablesClose = document.getElementById("tables-close");
+    elements.tablesEditorList = document.getElementById("tables-editor-list");
+    elements.tablesAdd = document.getElementById("tables-add");
+    elements.tablesError = document.getElementById("tables-error");
+    elements.tablesCancel = document.getElementById("tables-cancel");
+    elements.tablesSave = document.getElementById("tables-save");
     elements.manageHint = document.getElementById("manage-hint");
     elements.manageList = document.getElementById("manage-list");
     elements.inventoryPrintFormat = document.getElementById("inventory-print-format");
@@ -233,10 +299,13 @@
     elements.sfAddress = document.getElementById("sf-address");
     elements.sfCurrencyCode = document.getElementById("sf-currency-code");
     elements.sfCurrencySymbol = document.getElementById("sf-currency-symbol");
+    elements.sfCurrency = document.getElementById("sf-currency");
+    elements.sfCountry = document.getElementById("sf-country");
     elements.sfReceiptPrefix = document.getElementById("sf-receipt-prefix");
     elements.sfReceiptFooter = document.getElementById("sf-receipt-footer");
     elements.sfReceiptExtraInfo = document.getElementById("sf-receipt-extra-info");
     elements.sfReceiptPaper = document.getElementById("sf-receipt-paper");
+    elements.sfTheme = document.getElementById("sf-theme");
     elements.settingsError = document.getElementById("settings-error");
     elements.backupExport = document.getElementById("backup-export");
     elements.backupFile = document.getElementById("backup-file");
@@ -276,6 +345,26 @@
     elements.reportsBestSeller = document.getElementById("reports-best-seller");
     elements.reportsProducts = document.getElementById("reports-products");
     elements.reportsLowStock = document.getElementById("reports-low-stock");
+
+    elements.taxView = document.getElementById("tax-view");
+    elements.taxFromDate = document.getElementById("tax-from-date");
+    elements.taxToDate = document.getElementById("tax-to-date");
+    elements.taxFromNative = document.getElementById("tax-from-native");
+    elements.taxToNative = document.getElementById("tax-to-native");
+    elements.taxApply = document.getElementById("tax-apply");
+    elements.taxPrint = document.getElementById("tax-print");
+    elements.taxError = document.getElementById("tax-error");
+    elements.taxDisabledNote = document.getElementById("tax-disabled-note");
+    elements.taxPeriodTitle = document.getElementById("tax-period-title");
+    elements.taxGenerated = document.getElementById("tax-generated");
+    elements.taxBusinessName = document.getElementById("tax-business-name");
+    elements.taxReportGross = document.getElementById("tax-report-gross");
+    elements.taxReportBase = document.getElementById("tax-report-base");
+    elements.taxReportTotal = document.getElementById("tax-report-total");
+    elements.taxReportCount = document.getElementById("tax-report-count");
+    elements.taxReportMode = document.getElementById("tax-report-mode");
+    elements.taxReportBody = document.getElementById("tax-report-body");
+    elements.taxReportEmpty = document.getElementById("tax-report-empty");
 
     elements.salesHistoryView = document.getElementById("sales-history-view");
     elements.salesHistorySearch = document.getElementById("sales-history-search");
@@ -369,9 +458,139 @@
     state.inventoryProducts = storage.getInventoryProducts();
     state.extras = storage.getExtras();
     state.cart = storage.getCurrentCart();
+    state.serviceMode = (state.settings && state.settings.serviceMode === "dinein") ? "dinein" : "takeaway";
+    state.tables = storage.getTables();
+    state.tableOrders = storage.getTableOrders();
 
-    if (state.settings && state.settings.currencySymbol) {
-      money.setCurrencySymbol(state.settings.currencySymbol);
+    applyCurrency(state.settings);
+  }
+
+  // Apply the full currency format (symbol + decimals + position) from settings.
+  // Older installs only stored a symbol; we fill decimals/position from the
+  // currency code where we know it, else sensible defaults (2 dp, prefix).
+  function applyCurrency(s) {
+    s = s || {};
+    var symbol = s.currencySymbol || money.getCurrencySymbol();
+    var decimals = (typeof s.currencyDecimals === "number") ? s.currencyDecimals : null;
+    var position = s.currencyPosition || null;
+    if ((decimals === null || position === null) && global.GCK.findCurrency) {
+      var c = global.GCK.findCurrency(s.currencyCode);
+      if (c) {
+        if (decimals === null) { decimals = c.decimals; }
+        if (position === null) { position = c.position || "prefix"; }
+      }
+    }
+    var pos = position || "prefix";
+    money.setCurrencyFormat({ symbol: symbol, decimals: (decimals === null ? 2 : decimals), position: pos, space: pos === "suffix" });
+  }
+
+  // Fill the currency + country <select>s and keep the code/symbol inputs in
+  // sync. Picking a currency fills code + symbol; "Custom" lets the operator
+  // type any symbol. Called once at start-up.
+  function initLocaleSelectors() {
+    var currencies = (global.GCK.currencies || []);
+    var countries = (global.GCK.countries || []);
+    function fillCurrency(sel) {
+      if (!sel || sel.options.length) { return; }
+      sel.appendChild(new Option("Select currency…", ""));
+      currencies.forEach(function (c) { sel.appendChild(new Option(c.code + " — " + c.name + " (" + c.symbol + ")", c.code)); });
+      sel.appendChild(new Option("Custom…", "__custom"));
+    }
+    function fillCountry(sel) {
+      if (!sel || sel.options.length) { return; }
+      sel.appendChild(new Option("Select country…", ""));
+      countries.forEach(function (c) { sel.appendChild(new Option(c.name, c.code)); });
+    }
+    function bindCurrency(sel, codeInput, symbolInput) {
+      if (!sel) { return; }
+      sel.addEventListener("change", function () {
+        if (sel.value === "__custom" || sel.value === "") {
+          if (symbolInput) { symbolInput.focus(); }
+          return;
+        }
+        var c = global.GCK.findCurrency(sel.value);
+        if (c) {
+          if (codeInput) { codeInput.value = c.code; }
+          if (symbolInput) { symbolInput.value = c.symbol; }
+        }
+      });
+    }
+    fillCurrency(elements.setupCurrency); fillCurrency(elements.sfCurrency);
+    fillCountry(elements.setupCountry); fillCountry(elements.sfCountry);
+    bindCurrency(elements.setupCurrency, elements.setupCurrencyCode, elements.setupCurrencySymbol);
+    bindCurrency(elements.sfCurrency, elements.sfCurrencyCode, elements.sfCurrencySymbol);
+  }
+
+  // Derive the decimals/position/countryCode to store, from a currency code and
+  // the chosen country select.
+  function localeFieldsFor(currencyCode, countrySelect) {
+    var c = global.GCK.findCurrency && global.GCK.findCurrency(currencyCode);
+    return {
+      currencyDecimals: c ? c.decimals : 2,
+      currencyPosition: c ? (c.position || "prefix") : "prefix",
+      countryCode: (countrySelect && countrySelect.value) || ""
+    };
+  }
+
+  // Point the currency + country <select>s at the stored settings (used when
+  // opening Settings). An unlisted currency shows as "Custom".
+  function syncLocaleSelects(currencySel, countrySel, settings) {
+    settings = settings || {};
+    if (currencySel) {
+      var known = global.GCK.findCurrency && global.GCK.findCurrency(settings.currencyCode);
+      currencySel.value = known ? known.code : (settings.currencyCode ? "__custom" : "");
+    }
+    if (countrySel) { countrySel.value = settings.countryCode || ""; }
+  }
+
+  // --- Dine-in helpers -----------------------------------------------------
+
+  function isDineIn() { return state.serviceMode === "dinein"; }
+
+  function findTableOrder(tableId) {
+    for (var i = 0; i < state.tableOrders.length; i++) {
+      if (state.tableOrders[i].tableId === tableId) { return state.tableOrders[i]; }
+    }
+    return null;
+  }
+
+  function tableName(tableId) {
+    for (var i = 0; i < state.tables.length; i++) {
+      if (state.tables[i].id === tableId) { return state.tables[i].name; }
+    }
+    return "Table";
+  }
+
+  function cartTotalOf(items) {
+    return (items || []).reduce(function (sum, item) { return sum + Number(item.lineTotal || 0); }, 0);
+  }
+
+  /**
+   * Persist the current cart. In dine-in with an open table it is the table's
+   * running tab (mirrored across devices); otherwise the per-device cart.
+   */
+  function persistCart() {
+    if (isDineIn() && state.activeTableId) {
+      var order = findTableOrder(state.activeTableId);
+      if (validation.isCartEmpty(state.cart)) {
+        // An emptied tab is removed so the table shows as free again.
+        state.tableOrders = state.tableOrders.filter(function (o) { return o.tableId !== state.activeTableId; });
+      } else if (order) {
+        order.items = state.cart;
+        order.updatedAt = new Date().toISOString();
+      } else {
+        state.tableOrders.push({
+          tableId: state.activeTableId,
+          tableName: tableName(state.activeTableId),
+          items: state.cart,
+          openedAt: new Date().toISOString(),
+          openedBy: currentUser ? currentUser.name : "",
+          updatedAt: new Date().toISOString()
+        });
+      }
+      storage.saveTableOrders(state.tableOrders);
+    } else {
+      storage.saveCurrentCart(state.cart);
     }
   }
 
@@ -384,7 +603,20 @@
     document.title = (name ? name + " · " : "") + "Point of Sale";
     renderLogo(elements.headerLogo, settings);
     renderLogo(elements.loginLogo, settings);
+    applyTheme(settings.theme);
     applyCurrencyLabels();
+  }
+
+  // Colour theme: sets a data-theme attribute the stylesheet keys off. Unknown
+  // or "warm" leaves the default (Kitchen Warm) tokens in place.
+  var THEMES = { warm: 1, green: 1, slate: 1 };
+  function applyTheme(theme) {
+    var name = THEMES[theme] ? theme : "warm";
+    if (name === "warm") {
+      document.documentElement.removeAttribute("data-theme");
+    } else {
+      document.documentElement.setAttribute("data-theme", name);
+    }
   }
 
   /** Put the settings currency symbol into static labels/placeholders so no
@@ -521,6 +753,12 @@
    * and a full-length wrong PIN shows an error and resets.
    */
   function attemptLogin() {
+    // Server mode verifies the PIN against the server (hashed); local mode keeps
+    // the instant per-digit local check.
+    if (global.GCK.data && global.GCK.data.isServerMode()) {
+      serverAttemptLogin();
+      return;
+    }
     var result = auth.login(pinBuffer); // persists the session only on success
     if (result.valid) {
       failedPinAttempts = 0;
@@ -544,8 +782,42 @@
     }
   }
 
+  // Server-mode login. PINs are 4–6 digits, so instead of a network call per
+  // keystroke, debounce: submit once the user pauses (or at the 6-digit max), so
+  // a partial PIN is not sent — and counted as a failed attempt — mid-entry.
+  function serverAttemptLogin() {
+    if (loginTimer) { global.clearTimeout(loginTimer); loginTimer = null; }
+    if (pinBuffer.length < auth.MIN_PIN_LENGTH) { return; }
+    function submit() {
+      loginTimer = null;
+      global.GCK.data.login(pinBuffer).then(function (res) {
+        if (res.ok) {
+          failedPinAttempts = 0;
+          pinLockUntil = 0;
+          currentUser = res.user;
+          storage.saveSession(res.user);
+          clearPin();
+          showPos();
+          showToast("Welcome, " + currentUser.name + ".");
+        } else {
+          pinBuffer = "";
+          renderPinDots();
+          if (res.locked) {
+            pinLockUntil = Date.now() + PIN_LOCK_MS;
+            setLoginError("Too many attempts. Locked for " + (PIN_LOCK_MS / 1000) + " seconds.");
+          } else {
+            setLoginError(res.message || "Incorrect PIN. Try again.");
+          }
+        }
+      });
+    }
+    if (pinBuffer.length >= auth.MAX_PIN_LENGTH) { submit(); }
+    else { loginTimer = global.setTimeout(submit, 450); }
+  }
+
   function handleLogout() {
     auth.logout();
+    if (global.GCK.data && global.GCK.data.logout) { global.GCK.data.logout(); }
     currentUser = null;
     resetIdleTimer(); // clears the pending timer now that no one is signed in
     showLogin();
@@ -585,10 +857,19 @@
     }
   }
 
-  /** The section a role lands on: its first accessible nav item. */
+  /** The section a role lands on: its first accessible, mode-appropriate nav item. */
   function defaultNavKeyFor(user) {
+    var keys = navKeysFor(user);
+    return keys.length ? keys[0] : "pos";
+  }
+
+  // Nav keys a user can see. "Tables" only shows in dine-in. POS shows in both
+  // modes — in dine-in it doubles as the over-the-counter / takeaway sale.
+  function navKeysFor(user) {
     var nav = user ? auth.getAccessibleNav(user.role) : [];
-    return nav.length ? nav[0].key : "pos";
+    return nav.map(function (item) { return item.key; }).filter(function (key) {
+      return key !== "tables" || isDineIn();
+    });
   }
 
   /**
@@ -598,21 +879,34 @@
   function showSection(key) {
     if (!currentUser || !auth.canAccess(currentUser.role, key)) {
       showToast("You do not have access to that section.");
-      key = "pos";
+      key = isDineIn() ? "tables" : "pos";
     }
     activeNavKey = key;
     var isPos = (key === "pos");
+    var isTables = (key === "tables");
     var isManage = (key === "products" || key === "inventory");
     // The desktop cart sidebar's width is only reserved on the POS screen.
     elements.posView.setAttribute("data-cart", isPos ? "on" : "off");
     elements.categoryBar.hidden = !isPos;
     elements.appMain.hidden = !isPos;
+    elements.tablesView.hidden = !isTables;
     elements.manageView.hidden = !isManage;
     elements.usersView.hidden = key !== "users";
     elements.settingsView.hidden = key !== "settings";
     elements.reportsView.hidden = key !== "reports";
+    elements.taxView.hidden = key !== "tax";
     elements.salesHistoryView.hidden = key !== "sales-history";
-    if (isManage) {
+    // Live-refresh the Tables screen (server mode) so other devices' open tabs
+    // appear within a few seconds; stop polling when leaving it.
+    if (isTables && global.GCK.data && global.GCK.data.isServerMode()) {
+      startTablesPoll();
+    } else {
+      stopTablesPoll();
+    }
+
+    if (isTables) {
+      renderTables();
+    } else if (isManage) {
       renderManageScreen(key);
     } else if (key === "users") {
       renderUsers();
@@ -620,17 +914,319 @@
       renderSettings();
     } else if (key === "reports") {
       renderReports();
+    } else if (key === "tax") {
+      renderTaxReport();
     } else if (key === "sales-history") {
       renderSalesHistory();
     }
     renderNav();
   }
 
+  // --- Dine-in: tables screen ---------------------------------------------
+
+  function renderTables() {
+    state.tables = storage.getTables();
+    state.tableOrders = storage.getTableOrders();
+    elements.tablesGrid.innerHTML = "";
+    var active = state.tables.filter(function (t) { return t.active !== false; });
+    if (active.length === 0) {
+      var empty = document.createElement("p");
+      empty.className = "tables-view__empty";
+      empty.textContent = "No tables yet. An admin can add tables in Settings.";
+      elements.tablesGrid.appendChild(empty);
+      return;
+    }
+    active.forEach(function (table) {
+      var order = findTableOrder(table.id);
+      var occupied = !!order;
+      var card = document.createElement("button");
+      card.type = "button";
+      card.className = "table-card" + (occupied ? " table-card--open" : "");
+      // The inner "top" is the table surface; CSS draws chairs around it.
+      var top = document.createElement("span");
+      top.className = "table-card__top";
+      var name = document.createElement("span");
+      name.className = "table-card__name";
+      name.textContent = table.name;
+      var status = document.createElement("span");
+      status.className = "table-card__status";
+      status.textContent = occupied ? money.formatMoney(cartTotalOf(order.items)) : "Free";
+      top.appendChild(name);
+      top.appendChild(status);
+      card.appendChild(top);
+      card.addEventListener("click", function () { openTable(table.id); });
+      elements.tablesGrid.appendChild(card);
+    });
+  }
+
+  function openTable(tableId) {
+    state.activeTableId = tableId;
+    var order = findTableOrder(tableId);
+    state.cart = order ? JSON.parse(JSON.stringify(order.items)) : [];
+    showSection("pos");
+    renderProducts();
+    renderCart();
+    showToast("Opened " + tableName(tableId) + ".");
+  }
+
+  // Leave the table without settling; its tab stays open on the server.
+  function backToTables() {
+    state.activeTableId = null;
+    state.cart = [];
+    renderCart();
+    showSection("tables");
+  }
+
+  // POS as an over-the-counter / takeaway sale: no table, the per-device cart.
+  function openCounterSale() {
+    state.activeTableId = null;
+    state.cart = storage.getCurrentCart();
+    showSection("pos");
+    renderProducts();
+    renderCart();
+  }
+
+  function startTablesPoll() {
+    if (tablesRefreshTimer) { return; }
+    tablesRefreshTimer = global.setInterval(function () {
+      global.GCK.data.refresh().then(function () {
+        if (activeNavKey === "tables") { renderTables(); }
+      });
+    }, 5000);
+  }
+  function stopTablesPoll() {
+    if (tablesRefreshTimer) { global.clearInterval(tablesRefreshTimer); tablesRefreshTimer = null; }
+  }
+
   function showLogin() {
     elements.setupView.hidden = true;
     elements.posView.hidden = true;
     elements.loginView.hidden = false;
+    // Refresh the brand mark so a configured logo shows on the login screen
+    // (not just the short-name initials), including after a logo is added and
+    // the user logs out mid-session.
+    renderLogo(elements.loginLogo, state.settings || {});
+    if (elements.loginBusiness) {
+      elements.loginBusiness.textContent = (state.settings && state.settings.businessName) || "";
+    }
     clearPin();
+  }
+
+  // --- Licensing / free trial ---------------------------------------------
+
+  // Where this install stands: fully licensed (a valid key was entered), on a
+  // 30-day trial, that trial expired, or unknown (pre-setup / legacy install).
+  function currentLicenseState() {
+    // Desktop/server mode: the server's signed anchor is authoritative and can't
+    // be reset by editing local data. Fall back to "licensed" only when the
+    // status is genuinely unknown, so we never lock a paying customer out.
+    var data = global.GCK.data;
+    if (data && data.isServerMode && data.isServerMode()) {
+      var info = data.getLicense && data.getLicense();
+      if (info && info.status) {
+        return { status: info.status, daysLeft: info.daysLeft, tampered: !!info.tampered,
+          licensedTo: info.licensedTo || null, edition: info.edition || null, lifetime: !!info.lifetime };
+      }
+      return { status: "licensed" };
+    }
+    // Local/browser mode: trial state lives in settings (softer, but this is not
+    // the packaged product — the desktop app enforces it on the server).
+    var s = state.settings || storage.getSettings() || {};
+    var lic = global.GCK.license;
+    if (!lic) { return { status: "licensed" }; }
+    if (s.licenseKey && lic.isValid(s.licenseKey)) { return { status: "licensed" }; }
+    if (s.trialStartedAt) {
+      var t = lic.trialInfo(s.trialStartedAt, new Date().toISOString(), s.licenseLastSeen);
+      return { status: t.expired ? "expired" : "trial", daysLeft: t.daysLeft, tampered: t.tampered };
+    }
+    return { status: "none" };
+  }
+
+  // Unified activation: server mode validates + stores the key server-side;
+  // local mode writes it to settings. Resolves to { ok, message } so callers
+  // can tell "wrong key" apart from "couldn't reach the server".
+  function activateLicense(key) {
+    var data = global.GCK.data;
+    if (data && data.isServerMode && data.isServerMode() && data.activate) {
+      return data.activate(key); // already { ok, message? }
+    }
+    var ok = activateLicenseKey(key);
+    return global.Promise.resolve(ok ? { ok: true } : { ok: false, message: "That license key is not valid." });
+  }
+
+  // Self-service move of an existing licence to THIS PC (server mode only).
+  function moveLicense(key) {
+    var data = global.GCK.data;
+    if (data && data.isServerMode && data.isServerMode() && data.move) { return data.move(key); }
+    return global.Promise.resolve({ ok: false, message: "Moving a licence needs the desktop app." });
+  }
+
+  // --- Self-serve Mobile Money purchase (DISABLED until GamBot is live) ----
+  // Flip CHOPCHOP_PURCHASE_ENABLED (or the constant below) to true once the
+  // other session confirms the purchase endpoints are live on production.
+  var PURCHASE_ENABLED = (global.CHOPCHOP_PURCHASE_ENABLED === true);
+  var purchasePollTimer = null;
+
+  function purchaseSupported() {
+    var data = global.GCK.data;
+    return PURCHASE_ENABLED && !!(data && data.isServerMode && data.isServerMode() && data.purchaseStart);
+  }
+  function showBuyButtons() {
+    var show = purchaseSupported();
+    if (elements.lgBuy) { elements.lgBuy.hidden = !show; }
+    if (elements.sfLicenseBuy) { elements.sfLicenseBuy.hidden = !show; }
+  }
+  function openPaymentUrl(url) {
+    if (global.chopchop && global.chopchop.openExternal) { global.chopchop.openExternal(url); }
+    else { global.open(url, "_blank", "noopener"); }
+  }
+  function openPurchaseModal() {
+    if (!purchaseSupported() || !elements.purchaseModal) { return; }
+    elements.purchaseError.textContent = "";
+    elements.purchaseStatus.textContent = "";
+    elements.purchaseName.value = (state.settings && state.settings.businessName) || "";
+    elements.purchasePhone.value = (state.settings && state.settings.phone) || "";
+    if (elements.purchaseCheck) { elements.purchaseCheck.hidden = true; }
+    elements.purchaseModal.hidden = false;
+    elements.purchaseEmail.focus();
+  }
+  function closePurchaseModal() { if (elements.purchaseModal) { elements.purchaseModal.hidden = true; } stopPurchasePolling(); }
+  function stopPurchasePolling() { if (purchasePollTimer) { global.clearInterval(purchasePollTimer); purchasePollTimer = null; } }
+
+  function startPurchase() {
+    var email = elements.purchaseEmail.value.trim();
+    if (!/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(email)) { elements.purchaseError.textContent = "Enter a valid email so we can send your key."; return; }
+    elements.purchaseError.textContent = "";
+    elements.purchaseStatus.textContent = "Starting…";
+    elements.purchasePay.disabled = true;
+    global.GCK.data.purchaseStart({ contactEmail: email, contactName: elements.purchaseName.value.trim(), contactPhone: elements.purchasePhone.value.trim() })
+      .then(function (r) {
+        elements.purchasePay.disabled = false;
+        if (!r.ok) { elements.purchaseError.textContent = r.message || "Could not start the purchase."; elements.purchaseStatus.textContent = ""; return; }
+        try { global.localStorage.setItem("gckpos.purchaseId", r.purchaseId); } catch (e) { /* ignore */ }
+        openPaymentUrl(r.paymentUrl);
+        elements.purchaseStatus.textContent = "Payment page opened in your browser. Pay " + (r.currency || "GMD") + " " + (r.amount || 5000) + " by Mobile Money — this unlocks automatically once it clears.";
+        if (elements.purchaseCheck) { elements.purchaseCheck.hidden = false; }
+        startPurchasePolling(r.purchaseId);
+      });
+  }
+  function pollPurchaseOnce(purchaseId, quiet) {
+    return global.GCK.data.purchaseStatus(purchaseId).then(function (r) {
+      if (r.ok && r.status === "paid") {
+        stopPurchasePolling();
+        try { global.localStorage.removeItem("gckpos.purchaseId"); } catch (e) { /* ignore */ }
+        showToast("Payment received — licence activated!");
+        if (elements.purchaseModal) { elements.purchaseModal.hidden = true; }
+        licenseUnlocked();
+        return;
+      }
+      if (quiet) { return; }
+      if (r.ok && r.status === "failed") { elements.purchaseStatus.textContent = "Payment not completed yet. If you've paid, tap “Check payment”."; }
+      else if (r.ok) { elements.purchaseStatus.textContent = "Waiting for payment…"; }
+      else { elements.purchaseError.textContent = r.message || ""; }
+    });
+  }
+  function startPurchasePolling(purchaseId) {
+    stopPurchasePolling();
+    purchasePollTimer = global.setInterval(function () { pollPurchaseOnce(purchaseId, false); }, 5000);
+  }
+  function checkPaymentNow() {
+    var id = null; try { id = global.localStorage.getItem("gckpos.purchaseId"); } catch (e) { /* ignore */ }
+    if (!id) { elements.purchaseError.textContent = "No pending purchase found on this PC."; return; }
+    elements.purchaseStatus.textContent = "Checking…";
+    pollPurchaseOnce(id, false);
+  }
+  // On start-up, quietly resume a purchase left pending (e.g. app was closed
+  // mid-payment), so it unlocks when the payment clears.
+  function resumePendingPurchase() {
+    if (!purchaseSupported()) { return; }
+    var id = null; try { id = global.localStorage.getItem("gckpos.purchaseId"); } catch (e) { /* ignore */ }
+    if (id) { pollPurchaseOnce(id, true); }
+  }
+
+  // Record that the app ran now, so the trial's clock-rollback check has a fresh
+  // baseline. Only writes when the timestamp actually moves forward.
+  function touchLicenseSeen() {
+    var s = storage.getSettings();
+    if (!s || !s.trialStartedAt) { return; }
+    var now = new Date().toISOString();
+    if (!s.licenseLastSeen || now > s.licenseLastSeen) {
+      s.licenseLastSeen = now;
+      storage.saveSettings(s);
+      if (state.settings) { state.settings.licenseLastSeen = now; }
+    }
+  }
+
+  function activateLicenseKey(key) {
+    var lic = global.GCK.license;
+    if (!lic || !lic.isValid(key)) { return false; }
+    var s = storage.getSettings() || {};
+    s.licenseKey = lic.normalize(key);
+    storage.saveSettings(s);
+    state.settings = storage.getSettings();
+    return true;
+  }
+
+  function showLicenseGate() {
+    elements.setupView.hidden = true;
+    elements.loginView.hidden = true;
+    elements.posView.hidden = true;
+    if (elements.licenseGate) {
+      elements.licenseGate.hidden = false;
+      elements.lgError.textContent = "";
+      elements.lgKey.value = "";
+      showBuyButtons();
+      elements.lgKey.focus();
+    }
+  }
+
+  function licenseUnlocked() {
+    // Server mode skipped the data load while locked; reload so the now-licensed
+    // session hydrates and enters normally. Local mode already has its data.
+    if (global.GCK.data && global.GCK.data.isServerMode && global.GCK.data.isServerMode()) {
+      global.location.reload();
+      return;
+    }
+    elements.licenseGate.hidden = true;
+    showToast("Licence activated. Thank you!");
+    enterApp();
+  }
+
+  function submitLicenseGate() {
+    var key = elements.lgKey.value.trim();
+    elements.lgError.textContent = "";
+    if (elements.lgMove) { elements.lgMove.hidden = true; }
+    activateLicense(key).then(function (res) {
+      if (res && res.ok) { licenseUnlocked(); return; }
+      elements.lgError.textContent = (res && res.message) || "That licence key is not valid. Check the key you were given.";
+      // Key is valid but tied to another PC: offer the self-service move.
+      if (res && res.move && elements.lgMove) { elements.lgMove.hidden = false; }
+    });
+  }
+
+  function moveLicenseGate() {
+    var key = elements.lgKey.value.trim();
+    if (!key) { elements.lgError.textContent = "Enter your licence key first."; return; }
+    elements.lgError.textContent = "Moving the licence to this PC…";
+    moveLicense(key).then(function (res) {
+      if (res && res.ok) { licenseUnlocked(); return; }
+      elements.lgError.textContent = (res && res.message) || "Could not move the licence to this PC.";
+    });
+  }
+
+  // The trial countdown bar, shown on the login and POS screens while a trial is
+  // running so the operator always knows how long is left.
+  function renderTrialBanner() {
+    if (!elements.trialBanner) { return; }
+    var st = currentLicenseState();
+    if (st.status === "trial") {
+      elements.trialBanner.hidden = false;
+      elements.trialBanner.textContent = st.daysLeft <= 1
+        ? "Free trial — last day. Enter your license key in Settings to keep using the app."
+        : ("Free trial — " + st.daysLeft + " days left. Enter your license key in Settings to activate.");
+    } else {
+      elements.trialBanner.hidden = true;
+    }
   }
 
   // --- First-run setup wizard ---------------------------------------------
@@ -658,6 +1254,92 @@
 
   function bindSetupEvents() {
     elements.setupSubmit.addEventListener("click", completeSetup);
+    if (elements.lgActivate) { elements.lgActivate.addEventListener("click", submitLicenseGate); }
+    if (elements.lgMove) { elements.lgMove.addEventListener("click", moveLicenseGate); }
+    if (elements.lgBuy) { elements.lgBuy.addEventListener("click", openPurchaseModal); }
+    if (elements.sfLicenseBuy) { elements.sfLicenseBuy.addEventListener("click", openPurchaseModal); }
+    if (elements.purchasePay) { elements.purchasePay.addEventListener("click", startPurchase); }
+    if (elements.purchaseCheck) { elements.purchaseCheck.addEventListener("click", checkPaymentNow); }
+    if (elements.purchaseClose) { elements.purchaseClose.addEventListener("click", closePurchaseModal); }
+    if (elements.purchaseOverlay) { elements.purchaseOverlay.addEventListener("click", closePurchaseModal); }
+    if (elements.lgKey) {
+      elements.lgKey.addEventListener("keydown", function (event) {
+        if (event.key === "Enter") { submitLicenseGate(); }
+      });
+    }
+    if (elements.sfLicenseActivate) {
+      elements.sfLicenseActivate.addEventListener("click", function () {
+        if (!isAdmin()) { showToast("Admin access is required."); return; }
+        var key = elements.sfLicenseKey.value.trim();
+        if (!key) { showToast("Enter your licence key."); return; }
+        if (elements.sfLicenseMove) { elements.sfLicenseMove.hidden = true; }
+        activateLicense(key).then(function (res) {
+          if (!res || !res.ok) {
+            showToast((res && res.message) || "That licence key is not valid.");
+            if (res && res.move && elements.sfLicenseMove) { elements.sfLicenseMove.hidden = false; }
+            return;
+          }
+          showToast("Licence activated. Thank you!");
+          var d = global.GCK.data; if (d && d.refreshLicense) { d.refreshLicense().then(function () { renderLicenseSettings(); renderTrialBanner(); }); }
+          else { renderLicenseSettings(); renderTrialBanner(); }
+        });
+      });
+    }
+    if (elements.sfLicenseMove) {
+      elements.sfLicenseMove.addEventListener("click", function () {
+        if (!isAdmin()) { showToast("Admin access is required."); return; }
+        var key = elements.sfLicenseKey.value.trim();
+        if (!key) { showToast("Enter your licence key first."); return; }
+        showToast("Moving the licence to this PC…");
+        moveLicense(key).then(function (res) {
+          if (!res || !res.ok) { showToast((res && res.message) || "Could not move the licence."); return; }
+          showToast("Licence moved to this PC.");
+          var d = global.GCK.data; if (d && d.refreshLicense) { d.refreshLicense().then(function () { renderLicenseSettings(); renderTrialBanner(); }); }
+          else { renderLicenseSettings(); renderTrialBanner(); }
+        });
+      });
+    }
+    var devToggle = document.getElementById("sf-devices-toggle");
+    if (devToggle) {
+      devToggle.addEventListener("change", function () {
+        if (!global.chopchop || !global.chopchop.setPhoneAccess) { return; }
+        if (!isAdmin()) { devToggle.checked = !devToggle.checked; showToast("Admin access is required."); return; }
+        var want = devToggle.checked;
+        var st = document.getElementById("sf-devices-status");
+        if (st) { st.textContent = want ? "Turning on…" : "Turning off…"; }
+        devToggle.disabled = true;
+        global.chopchop.setPhoneAccess(want).then(function () {
+          devToggle.disabled = false;
+          renderDevices();
+          showToast(want ? "Wi-Fi access is on. You may need to sign in again." : "Wi-Fi access is off.");
+        }, function () {
+          devToggle.disabled = false;
+          renderDevices();
+          showToast("Could not change Wi-Fi access.");
+        });
+      });
+    }
+    var devCopy = document.getElementById("sf-devices-copy");
+    if (devCopy) {
+      devCopy.addEventListener("click", function () {
+        var inp = document.getElementById("sf-devices-link");
+        if (!inp || !inp.value) { return; }
+        inp.focus(); inp.select();
+        var done = function () { showToast("Link copied."); };
+        try {
+          if (global.navigator && global.navigator.clipboard && global.navigator.clipboard.writeText) {
+            global.navigator.clipboard.writeText(inp.value).then(done, function () { try { global.document.execCommand("copy"); done(); } catch (e) { /* ignore */ } });
+          } else { global.document.execCommand("copy"); done(); }
+        } catch (e) { /* ignore */ }
+      });
+    }
+    var devQr = document.getElementById("sf-devices-qr");
+    if (devQr) {
+      devQr.addEventListener("click", function () {
+        if (global.chopchop && global.chopchop.showPhoneQR) { global.chopchop.showPhoneQR(); }
+        else { showToast("QR is available in the desktop app."); }
+      });
+    }
     elements.setupLogoChoose.addEventListener("click", function () { elements.setupLogoFile.click(); });
     elements.setupLogoRemove.addEventListener("click", function () { setSetupLogo(""); });
     elements.setupLogoFile.addEventListener("change", function (event) {
@@ -714,17 +1396,31 @@
   }
 
   function completeSetup() {
+    var licenseKey = elements.setupLicense ? elements.setupLicense.value.trim() : "";
     var name = elements.setupBusinessName.value.trim();
     var pin = elements.setupPin.value.trim();
     var confirmPin = elements.setupPinConfirm.value.trim();
     var currencyCode = elements.setupCurrencyCode.value.trim();
     var currencySymbol = elements.setupCurrencySymbol.value.trim();
 
+    // License gate: a key activates the app permanently; leaving it blank starts
+    // a 30-day free trial. A typed-but-wrong key is rejected. All on-device, so
+    // it works during installation with no internet.
+    var licensed = false;
+    if (licenseKey) {
+      if (!global.GCK.license || !global.GCK.license.isValid(licenseKey)) {
+        setSetupError("That license key is not valid. Leave it blank to start a 30-day free trial, or check the key provided with your installation.");
+        if (elements.setupLicense) { elements.setupLicense.focus(); }
+        return;
+      }
+      licensed = true;
+    }
     if (!name) { setSetupError("Enter your restaurant / business name."); return; }
     if (!/^[0-9]{4,6}$/.test(pin)) { setSetupError("Admin PIN must be 4–6 digits."); return; }
     if (pin !== confirmPin) { setSetupError("The two PINs do not match."); return; }
     if (!currencySymbol) { setSetupError("Enter a currency symbol (e.g. GH₵, $, ₦)."); return; }
 
+    var setupLocale = localeFieldsFor(currencyCode, elements.setupCountry);
     var shortName = deriveShortName(name);
     var settings = {
       businessName: name,
@@ -734,61 +1430,113 @@
       address: elements.setupAddress.value.trim(),
       currencyCode: currencyCode || currencySymbol,
       currencySymbol: currencySymbol,
+      currencyDecimals: setupLocale.currencyDecimals,
+      currencyPosition: setupLocale.currencyPosition,
+      countryCode: setupLocale.countryCode || "GM",
       receiptPrefix: shortName,
       receiptFooterNote: "Thank you!",
       receiptExtraInfo: "",
       receiptPaperWidth: "80mm",
       dataVersion: 2,
-      setupComplete: true
+      setupComplete: true,
+      theme: "warm",
+      // Licensed installs record the activating key (normalised, not secret).
+      // Trial installs record when the 30-day clock started instead.
+      licenseKey: licensed ? global.GCK.license.normalize(licenseKey) : "",
+      trialStartedAt: licensed ? "" : new Date().toISOString(),
+      licenseLastSeen: new Date().toISOString(),
+      // New installs start as takeaway; dine-in is enabled later in Settings so
+      // first-run stays simple and reliable.
+      serviceMode: "takeaway"
     };
-    storage.saveSettings(settings);
 
     var admin = { id: createId("user"), name: "Admin", pin: pin, role: "admin", active: true };
+
+    // Server mode: create everything on the server in one first-run call (which
+    // hashes the PIN and returns a session token), then hydrate and sign in.
+    if (global.GCK.data && global.GCK.data.isServerMode()) {
+      var sample = buildSampleCatalogue();
+      elements.setupSubmit.disabled = true;
+      global.GCK.data.setup({ settings: settings, admin: admin, categories: sample.categories, products: sample.products })
+        .then(function (res) {
+          elements.setupSubmit.disabled = false;
+          if (!res.ok) { setSetupError(res.message || "Setup could not be saved. Please try again."); return; }
+          global.GCK.data.refresh().then(function () {
+            finishSetup(settings, res.user, name);
+          });
+        });
+      return;
+    }
+
+    storage.saveSettings(settings);
     storage.saveCashiers([admin]);
     seedSampleCatalogue();
     storage.clearCurrentCart();
+    auth.login(pin);
+    finishSetup(settings, auth.getCurrentUser(), name);
+  }
 
-    // Load the new data, apply currency, and sign the admin in.
+  // Build "Table 1..N" default tables (clamped to a sane range).
+  function buildTables(count) {
+    var n = Math.max(1, Math.min(200, parseInt(count, 10) || 1));
+    var tables = [];
+    for (var i = 1; i <= n; i++) {
+      tables.push({ id: createId("table"), name: "Table " + i, active: true });
+    }
+    return tables;
+  }
+
+  // Shared tail of setup: load the new data, apply currency/branding, sign in.
+  function finishSetup(settings, user, businessName) {
     loadState();
-    money.setCurrencySymbol(settings.currencySymbol);
+    applyCurrency(settings);
     applyBranding();
     renderCategories();
     renderProducts();
     renderCart();
-    auth.login(pin);
-    currentUser = auth.getCurrentUser();
+    currentUser = user;
+    if (user) { storage.saveSession(user); }
     elements.setupView.hidden = true;
     showPos();
-    showToast("Setup complete. Welcome, " + name + "!");
+    // Refresh the license cache so the banner reflects the choice just made
+    // (key entered = licensed, blank = trial), then render it.
+    var data = global.GCK.data;
+    if (data && data.isServerMode && data.isServerMode() && data.refreshLicense) {
+      data.refreshLicense().then(renderTrialBanner);
+    } else {
+      renderTrialBanner();
+    }
+    showToast("Setup complete. Welcome, " + businessName + "!");
+  }
+
+  /** Build one editable category + a few simple sample products (no writes). */
+  function buildSampleCatalogue() {
+    var categoryId = createId("cat");
+    var defs = [
+      { name: "Sample Meal", price: 25 },
+      { name: "Bottled Water", price: 3 },
+      { name: "Soft Drink", price: 10 }
+    ];
+    var products = defs.map(function (d) {
+      return {
+        id: createId("product"), name: d.name, categoryId: categoryId,
+        productType: "simple", itemType: "inventory-product", image: "",
+        sellingPrice: d.price, trackInventory: false,
+        stockQuantity: null, lowStockLevel: null, active: true
+      };
+    });
+    return {
+      categories: [{ id: categoryId, name: "Sample Menu", displayOrder: 1, active: true }],
+      products: products
+    };
   }
 
   /** Seed one editable category + a few simple sample products (if empty). */
   function seedSampleCatalogue() {
     if (storage.getCategories().length > 0 || storage.getProducts().length > 0) { return; }
-    var categoryId = createId("cat");
-    storage.saveCategories([
-      { id: categoryId, name: "Sample Menu", displayOrder: 1, active: true }
-    ]);
-    var samples = [
-      { name: "Sample Meal", price: 25 },
-      { name: "Bottled Water", price: 3 },
-      { name: "Soft Drink", price: 10 }
-    ];
-    for (var i = 0; i < samples.length; i++) {
-      storage.saveProduct({
-        id: createId("product"),
-        name: samples[i].name,
-        categoryId: categoryId,
-        productType: "simple",
-        itemType: "inventory-product",
-        image: "",
-        sellingPrice: samples[i].price,
-        trackInventory: false,
-        stockQuantity: null,
-        lowStockLevel: null,
-        active: true
-      });
-    }
+    var sample = buildSampleCatalogue();
+    storage.saveCategories(sample.categories);
+    sample.products.forEach(function (p) { storage.saveProduct(p); });
   }
 
   function renderUserArea() {
@@ -812,7 +1560,10 @@
     if (!currentUser) {
       return;
     }
-    var items = auth.getAccessibleNav(currentUser.role);
+    var allowed = navKeysFor(currentUser); // hides "tables" in takeaway mode
+    var items = auth.getAccessibleNav(currentUser.role).filter(function (item) {
+      return allowed.indexOf(item.key) !== -1;
+    });
     for (var i = 0; i < items.length; i++) {
       elements.appNav.appendChild(buildNavItem(items[i]));
     }
@@ -833,11 +1584,15 @@
   }
 
   function handleNavClick(item) {
-    if (item.key === "pos") {
-      showSection("pos");
+    if (item.key === "tables") {
+      backToTables(); // show the tables list (clears any open table)
       return;
     }
-    if (item.key === "products" || item.key === "inventory" || item.key === "users" || item.key === "settings" || item.key === "reports" || item.key === "sales-history") {
+    if (item.key === "pos") {
+      openCounterSale(); // POS = over-the-counter/takeaway sale (no table)
+      return;
+    }
+    if (item.key === "products" || item.key === "inventory" || item.key === "users" || item.key === "settings" || item.key === "reports" || item.key === "tax" || item.key === "sales-history") {
       // Nav is already role-filtered; this guard is defence in depth.
       if (currentUser && auth.canAccess(currentUser.role, item.key)) {
         showSection(item.key);
@@ -1516,10 +2271,11 @@
 
   function bindPosEvents() {
     elements.productSearch.addEventListener("input", renderProducts);
+    elements.cartTableBack.addEventListener("click", backToTables);
   }
 
   function persistAndRenderCart(highlightItemId) {
-    storage.saveCurrentCart(state.cart);
+    persistCart();
     renderCart(highlightItemId);
   }
 
@@ -1553,6 +2309,14 @@
     elements.cartSubtotal.textContent = money.formatMoney(subtotal);
     elements.cartTotal.textContent = money.formatMoney(total);
     elements.checkoutButton.disabled = empty; // no checkout with an empty cart
+
+    // Dine-in: show which table this bill is for, and relabel the pay button.
+    var dineTable = isDineIn() && state.activeTableId;
+    if (elements.cartTableBanner) {
+      elements.cartTableBanner.hidden = !dineTable;
+      if (dineTable) { elements.cartTableName.textContent = tableName(state.activeTableId); }
+    }
+    elements.checkoutButton.textContent = dineTable ? "Settle bill" : "Checkout";
 
     // Mirror the total onto the mobile sticky checkout bar, and hide it while
     // the cart is empty (CSS keeps it hidden on desktop regardless).
@@ -1736,6 +2500,36 @@
     elements.categoryCancel.addEventListener("click", closeCategoryEditor);
     elements.categoryClose.addEventListener("click", closeCategoryEditor);
     elements.categoryOverlay.addEventListener("click", closeCategoryEditor);
+
+    // Dine-in tables (settings + editor)
+    elements.sfDineinEnabled.addEventListener("change", toggleDineIn);
+    elements.tablesGenerate.addEventListener("click", generateTables);
+    if (elements.sfTheme) {
+      elements.sfTheme.addEventListener("change", function () {
+        if (!isAdmin()) { elements.sfTheme.value = (state.settings && state.settings.theme) || "warm"; showToast("Admin access is required."); return; }
+        var settings = storage.getSettings() || {};
+        settings.theme = THEMES[elements.sfTheme.value] ? elements.sfTheme.value : "warm";
+        storage.saveSettings(settings);
+        state.settings = settings;
+        applyTheme(settings.theme);
+        showToast("Theme updated.");
+      });
+    }
+    if (elements.sfTaxEnabled) { elements.sfTaxEnabled.addEventListener("change", toggleTax); }
+    if (elements.sfTaxInclusive) { elements.sfTaxInclusive.addEventListener("change", saveTaxConfig); }
+    if (elements.sfTaxPreset) { elements.sfTaxPreset.addEventListener("change", applyTaxPreset); }
+    if (elements.sfTaxAdd) { elements.sfTaxAdd.addEventListener("click", addTaxComponent); }
+    elements.tablesManage.addEventListener("click", openTablesEditor);
+    elements.tablesAdd.addEventListener("click", function () {
+      elements.tablesEditorList.appendChild(buildTableEditRow(null));
+    });
+    elements.tablesSave.addEventListener("click", saveTablesEditor);
+    elements.tablesCancel.addEventListener("click", closeTablesEditor);
+    elements.tablesClose.addEventListener("click", closeTablesEditor);
+    elements.tablesOverlay.addEventListener("click", closeTablesEditor);
+    document.addEventListener("keydown", function (event) {
+      if (event.key === "Escape" && !elements.tablesModal.hidden) { closeTablesEditor(); }
+    });
     document.addEventListener("keydown", function (event) {
       if (event.key === "Escape" && !elements.categoryModal.hidden) {
         closeCategoryEditor();
@@ -1857,6 +2651,265 @@
     reloadCatalogue();             // refresh chips + product-form dropdown
     closeCategoryEditor();
     showToast("Categories saved.");
+  }
+
+  // --- Dine-in tables: settings toggle + editor (admin) --------------------
+
+  function refreshTablesSettings() {
+    var enabled = isDineIn();
+    if (elements.sfDineinEnabled) { elements.sfDineinEnabled.checked = enabled; }
+    if (elements.sfTablesActions) { elements.sfTablesActions.hidden = !enabled; }
+    var n = storage.getTables().filter(function (t) { return t.active !== false; }).length;
+    if (elements.sfTableCount) { elements.sfTableCount.value = n > 0 ? n : 8; }
+    if (elements.sfTablesCount) {
+      elements.sfTablesCount.textContent = n > 0
+        ? ("You have " + n + (n === 1 ? " table." : " tables. Change the number and Create to regenerate, or Rename/remove for custom names."))
+        : "Set how many tables you have, then Create tables.";
+    }
+  }
+
+  // Auto-generate Table 1..N from the number field (the quick way to lay out
+  // tables). Custom names come from "Rename / remove tables".
+  function generateTables() {
+    if (!isAdmin()) { showToast("Admin access is required."); return; }
+    var count = Math.max(1, Math.min(200, parseInt(elements.sfTableCount.value, 10) || 0));
+    if (!count) { showToast("Enter how many tables you have."); return; }
+    if (storage.getTableOrders().length > 0) { showToast("Settle the open tables before changing the layout."); return; }
+    var existing = storage.getTables();
+    if (existing.length > 0 &&
+        !global.confirm("Replace the current " + existing.length + " tables with " + count + " tables (Table 1–" + count + ")? Custom names will be lost.")) {
+      return;
+    }
+    storage.saveTables(buildTables(count));
+    state.tables = storage.getTables();
+    refreshTablesSettings();
+    showToast(count + (count === 1 ? " table" : " tables") + " ready.");
+  }
+
+  function toggleDineIn() {
+    if (!isAdmin()) { elements.sfDineinEnabled.checked = isDineIn(); showToast("Admin access is required."); return; }
+    var settings = storage.getSettings() || {};
+    settings.serviceMode = elements.sfDineinEnabled.checked ? "dinein" : "takeaway";
+    storage.saveSettings(settings);
+    state.settings = settings;
+    state.serviceMode = settings.serviceMode;
+    refreshTablesSettings();
+    renderNav();
+    showToast(isDineIn() ? "Dine-in enabled." : "Dine-in turned off.");
+  }
+
+  // --- Tax settings (admin) -----------------------------------------------
+
+  // Ready-made rates so an owner does not have to look them up. Ghana's 2026 VAT
+  // is three levies charged on the same base (VAT 15% + NHIL 2.5% + GETFund
+  // 2.5% = 20%); the single-line variant is the same 20% on one receipt line.
+  var TAX_PRESETS = {
+    "ghana-2026": { components: [{ name: "VAT", rate: 15 }, { name: "NHIL", rate: 2.5 }, { name: "GETFund", rate: 2.5 }] },
+    "ghana-single": { components: [{ name: "VAT (incl. levies)", rate: 20 }] },
+    "gambia": { components: [{ name: "VAT", rate: 15 }] },
+    "nigeria": { components: [{ name: "VAT", rate: 7.5 }] },
+    "kenya": { components: [{ name: "VAT", rate: 16 }] },
+    "south-africa": { components: [{ name: "VAT", rate: 15 }] }
+  };
+
+  function renderTaxSettings() {
+    var cfg = (state.settings && state.settings.tax) || {};
+    if (elements.sfTaxEnabled) { elements.sfTaxEnabled.checked = !!cfg.enabled; }
+    if (elements.sfTaxActions) { elements.sfTaxActions.hidden = !cfg.enabled; }
+    if (elements.sfTaxInclusive) { elements.sfTaxInclusive.value = cfg.inclusive ? "inclusive" : "exclusive"; }
+    if (elements.sfTaxPreset) { elements.sfTaxPreset.value = "custom"; }
+    renderTaxComponentRows(Array.isArray(cfg.components) ? cfg.components : []);
+    updateTaxSummary();
+  }
+
+  function renderTaxComponentRows(components) {
+    var box = elements.sfTaxComponents;
+    if (!box) { return; }
+    box.innerHTML = "";
+    if (components.length === 0) {
+      box.appendChild(buildTaxComponentRow({ name: "", rate: "" }));
+    } else {
+      components.forEach(function (c) { box.appendChild(buildTaxComponentRow(c)); });
+    }
+  }
+
+  function buildTaxComponentRow(component) {
+    var row = document.createElement("div");
+    row.className = "tax-comp-row";
+
+    var name = document.createElement("input");
+    name.type = "text";
+    name.className = "field__input tax-comp__name";
+    name.placeholder = "Tax name (e.g. VAT)";
+    name.value = component.name || "";
+    name.addEventListener("change", saveTaxConfig);
+
+    var rateWrap = document.createElement("div");
+    rateWrap.className = "tax-comp__rate-wrap";
+    var rate = document.createElement("input");
+    rate.type = "number";
+    rate.className = "field__input tax-comp__rate";
+    rate.min = "0";
+    rate.step = "0.01";
+    rate.placeholder = "0";
+    rate.value = (component.rate === 0 || component.rate) ? String(component.rate) : "";
+    rate.addEventListener("change", saveTaxConfig);
+    var pct = document.createElement("span");
+    pct.className = "tax-comp__pct";
+    pct.textContent = "%";
+    rateWrap.appendChild(rate);
+    rateWrap.appendChild(pct);
+
+    var remove = document.createElement("button");
+    remove.type = "button";
+    remove.className = "btn btn--danger btn--small tax-comp__remove";
+    remove.textContent = "Remove";
+    remove.addEventListener("click", function () {
+      row.parentNode.removeChild(row);
+      saveTaxConfig();
+    });
+
+    row.appendChild(name);
+    row.appendChild(rateWrap);
+    row.appendChild(remove);
+    return row;
+  }
+
+  function collectTaxConfig() {
+    var rows = elements.sfTaxComponents ? elements.sfTaxComponents.querySelectorAll(".tax-comp-row") : [];
+    var components = [];
+    for (var i = 0; i < rows.length; i++) {
+      var nm = rows[i].querySelector(".tax-comp__name");
+      var rt = rows[i].querySelector(".tax-comp__rate");
+      var name = nm ? nm.value.trim() : "";
+      var rate = rt ? Number(rt.value) : 0;
+      if (name && isFinite(rate) && rate > 0) {
+        components.push({ name: name, rate: rate, active: true });
+      }
+    }
+    return {
+      enabled: !!(elements.sfTaxEnabled && elements.sfTaxEnabled.checked),
+      inclusive: !!(elements.sfTaxInclusive && elements.sfTaxInclusive.value === "inclusive"),
+      components: components
+    };
+  }
+
+  function saveTaxConfig() {
+    if (!isAdmin()) { showToast("Admin access is required."); return; }
+    var settings = storage.getSettings() || {};
+    settings.tax = collectTaxConfig();
+    if (!storage.saveSettings(settings)) { showToast("Could not save tax settings."); return; }
+    state.settings = settings;
+    if (elements.sfTaxActions) { elements.sfTaxActions.hidden = !settings.tax.enabled; }
+    updateTaxSummary();
+  }
+
+  function applyTaxPreset() {
+    if (!isAdmin()) { return; }
+    var key = elements.sfTaxPreset ? elements.sfTaxPreset.value : "custom";
+    var preset = TAX_PRESETS[key];
+    if (!preset) { return; }
+    if (elements.sfTaxInclusive) { elements.sfTaxInclusive.value = "exclusive"; }
+    renderTaxComponentRows(preset.components.slice());
+    saveTaxConfig();
+    elements.sfTaxPreset.value = "custom";
+  }
+
+  function addTaxComponent() {
+    if (!isAdmin()) { showToast("Admin access is required."); return; }
+    if (elements.sfTaxComponents) {
+      elements.sfTaxComponents.appendChild(buildTaxComponentRow({ name: "", rate: "" }));
+    }
+  }
+
+  function toggleTax() {
+    if (!isAdmin()) { elements.sfTaxEnabled.checked = !!(state.settings && state.settings.tax && state.settings.tax.enabled); showToast("Admin access is required."); return; }
+    saveTaxConfig();
+    showToast(elements.sfTaxEnabled.checked ? "Tax enabled." : "Tax turned off.");
+  }
+
+  // A plain-language recap so the owner can see exactly what will be charged.
+  function updateTaxSummary() {
+    if (!elements.sfTaxSummary) { return; }
+    var cfg = (state.settings && state.settings.tax) || {};
+    if (!cfg.enabled) {
+      elements.sfTaxSummary.textContent = "Tax is off. Sales are charged with no tax.";
+      return;
+    }
+    var comps = pricing.activeTaxComponents(cfg.components);
+    if (comps.length === 0) {
+      elements.sfTaxSummary.textContent = "Tax is on but no rates are set. Add at least one tax with a rate above 0%.";
+      return;
+    }
+    var total = 0;
+    var parts = comps.map(function (c) { total += c.rate; return c.name + " " + formatRate(c.rate) + "%"; });
+    elements.sfTaxSummary.textContent = parts.join(" + ") + " = " + formatRate(total) + "% " +
+      (cfg.inclusive ? "(prices already include tax)" : "(added to the price)");
+  }
+
+  function openTablesEditor() {
+    if (!isAdmin()) { showToast("Admin access is required."); return; }
+    setTablesError("");
+    renderTablesEditor(storage.getTables());
+    elements.tablesModal.hidden = false;
+  }
+  function closeTablesEditor() { elements.tablesModal.hidden = true; }
+  function setTablesError(message) { elements.tablesError.textContent = message; }
+
+  function renderTablesEditor(tables) {
+    elements.tablesEditorList.innerHTML = "";
+    tables.forEach(function (t) { elements.tablesEditorList.appendChild(buildTableEditRow(t)); });
+    if (tables.length === 0) { elements.tablesEditorList.appendChild(buildTableEditRow(null)); }
+  }
+
+  function buildTableEditRow(table) {
+    var row = document.createElement("div");
+    row.className = "cat-edit-row";
+    if (table && table.id) { row.setAttribute("data-table-id", table.id); }
+    var name = document.createElement("input");
+    name.className = "field__input cat-edit-row__name";
+    name.type = "text";
+    name.placeholder = "Table name";
+    name.value = table ? (table.name || "") : "";
+    var remove = document.createElement("button");
+    remove.type = "button";
+    remove.className = "btn btn--danger cat-edit-row__remove";
+    remove.textContent = "Remove";
+    remove.addEventListener("click", function () {
+      var id = row.getAttribute("data-table-id");
+      if (id && findTableOrder(id)) {
+        setTablesError("\"" + (name.value || "That table") + "\" has an open bill — settle it first.");
+        return;
+      }
+      row.remove();
+    });
+    row.appendChild(name);
+    row.appendChild(remove);
+    return row;
+  }
+
+  function saveTablesEditor() {
+    if (!isAdmin()) { showToast("Admin access is required."); return; }
+    var rows = elements.tablesEditorList.querySelectorAll(".cat-edit-row");
+    var tables = [];
+    var seen = {};
+    for (var i = 0; i < rows.length; i++) {
+      var nm = rows[i].querySelector(".cat-edit-row__name").value.trim();
+      if (!nm) { setTablesError("Every table needs a name (row " + (i + 1) + ")."); return; }
+      var key = nm.toLowerCase();
+      if (seen[key]) { setTablesError("Duplicate table name: \"" + nm + "\"."); return; }
+      seen[key] = true;
+      tables.push({
+        id: rows[i].getAttribute("data-table-id") || createId("table"),
+        name: nm,
+        active: true
+      });
+    }
+    storage.saveTables(tables);
+    state.tables = tables;
+    closeTablesEditor();
+    refreshTablesSettings();
+    showToast("Tables saved.");
   }
 
   function renderInventoryReport() {
@@ -2582,6 +3635,15 @@
     elements.reportsFromDate.addEventListener("keydown", applyReportDatesOnEnter);
     elements.reportsToDate.addEventListener("keydown", applyReportDatesOnEnter);
     window.addEventListener("afterprint", clearReportPrintMode);
+    bindTaxReportEvents();
+  }
+
+  function bindTaxReportEvents() {
+    if (!elements.taxApply) { return; }
+    elements.taxApply.addEventListener("click", renderTaxReport);
+    if (elements.taxPrint) { elements.taxPrint.addEventListener("click", printTaxReport); }
+    if (elements.taxFromNative) { elements.taxFromNative.addEventListener("change", renderTaxReport); }
+    if (elements.taxToNative) { elements.taxToNative.addEventListener("change", renderTaxReport); }
   }
 
   function bindReportCalendar(button, nativeInput, displayInput) {
@@ -2704,6 +3766,134 @@
   function clearReportPrintMode() {
     document.body.classList.remove("printing-report", "report-print-58", "report-print-80", "report-print-a4");
     document.body.classList.remove("printing-inventory", "inventory-print-58", "inventory-print-80", "inventory-print-a4");
+    document.body.classList.remove("printing-tax");
+  }
+
+  // --- Tax report (admin) --------------------------------------------------
+
+  function taxIsoDate(value) {
+    return /^\d{4}-\d{2}-\d{2}$/.test(value) ? value : "";
+  }
+
+  function pad2(n) { return (n < 10 ? "0" : "") + n; }
+
+  function setDefaultTaxDates() {
+    if (elements.taxFromNative.value && elements.taxToNative.value) { return; }
+    var now = new Date();
+    var first = new Date(now.getFullYear(), now.getMonth(), 1);
+    var fromKey = first.getFullYear() + "-" + pad2(first.getMonth() + 1) + "-01";
+    var toKey = now.getFullYear() + "-" + pad2(now.getMonth() + 1) + "-" + pad2(now.getDate());
+    elements.taxFromNative.value = fromKey;
+    elements.taxToNative.value = toKey;
+    if (elements.taxFromDate) { elements.taxFromDate.value = fromKey; }
+    if (elements.taxToDate) { elements.taxToDate.value = toKey; }
+  }
+
+  function renderTaxReport() {
+    if (!currentUser || !auth.canAccess(currentUser.role, "tax")) {
+      showToast("You do not have access to Tax.");
+      showSection("pos");
+      return;
+    }
+    setDefaultTaxDates();
+    var cfg = (state.settings && state.settings.tax) || {};
+    if (elements.taxDisabledNote) { elements.taxDisabledNote.hidden = !!cfg.enabled; }
+
+    var fromKey = taxIsoDate(elements.taxFromNative.value);
+    var toKey = taxIsoDate(elements.taxToNative.value);
+    if (!fromKey || !toKey) { elements.taxError.textContent = "Choose both dates."; return; }
+    if (fromKey > toKey) { elements.taxError.textContent = "From date cannot be later than To date."; return; }
+    elements.taxError.textContent = "";
+
+    var sales = storage.getSales().filter(function (s) {
+      if (s.status && s.status !== "completed") { return false; }
+      var day = String(s.createdAt || "").substring(0, 10);
+      return day >= fromKey && day <= toKey;
+    });
+
+    var totalSales = 0;      // every completed sale total in the period
+    var base = 0;            // taxable base (net of tax)
+    var taxTotal = 0;        // tax collected
+    var taxedCount = 0;      // number of taxed transactions
+    var byComp = {};
+    var order = [];
+    var anyInclusive = false;
+    var anyExclusive = false;
+
+    sales.forEach(function (s) {
+      totalSales = money.roundMoney(totalSales + (Number(s.total) || 0));
+      var lines = Array.isArray(s.taxLines) ? s.taxLines : [];
+      var stax = Number(s.taxTotal) || 0;
+      if (lines.length === 0 || stax <= 0) { return; }
+      taxedCount++;
+      taxTotal = money.roundMoney(taxTotal + stax);
+      base = money.roundMoney(base + (typeof s.taxableBase === "number" ? s.taxableBase : (Number(s.subtotal) || 0)));
+      if (s.taxInclusive) { anyInclusive = true; } else { anyExclusive = true; }
+      lines.forEach(function (l) {
+        var key = l.name + "@" + l.rate;
+        if (!byComp[key]) { byComp[key] = { name: l.name, rate: l.rate, amount: 0 }; order.push(key); }
+        byComp[key].amount = money.roundMoney(byComp[key].amount + (Number(l.amount) || 0));
+      });
+    });
+
+    var fromDisplay = taxDisplayDate(fromKey);
+    var toDisplay = taxDisplayDate(toKey);
+    elements.taxPeriodTitle.textContent = fromKey === toKey
+      ? "Tax Report — " + fromDisplay
+      : "Tax Report — " + fromDisplay + " to " + toDisplay;
+    elements.taxGenerated.textContent = "Generated: " + formatDateTime(new Date());
+    elements.taxBusinessName.textContent = (state.settings && state.settings.businessName) || "Tax Report";
+
+    elements.taxReportGross.textContent = money.formatMoney(money.roundMoney(base + taxTotal));
+    elements.taxReportBase.textContent = money.formatMoney(base);
+    elements.taxReportTotal.textContent = money.formatMoney(taxTotal);
+    elements.taxReportCount.textContent = taxedCount + (taxedCount === 1 ? " taxed sale" : " taxed sales") +
+      " of " + sales.length + " (" + money.formatMoney(totalSales) + " total sales)";
+    elements.taxReportMode.textContent = anyInclusive && anyExclusive ? "Mixed (inclusive & exclusive)"
+      : anyInclusive ? "Tax-inclusive prices"
+      : anyExclusive ? "Tax added to prices"
+      : (cfg.inclusive ? "Tax-inclusive prices" : "Tax added to prices");
+
+    var body = elements.taxReportBody;
+    body.innerHTML = "";
+    if (order.length === 0) {
+      elements.taxReportEmpty.hidden = false;
+    } else {
+      elements.taxReportEmpty.hidden = true;
+      order.forEach(function (key) {
+        var c = byComp[key];
+        var tr = document.createElement("tr");
+        tr.appendChild(taxCell(c.name));
+        tr.appendChild(taxCell(formatRate(c.rate) + "%"));
+        tr.appendChild(taxCell(money.formatMoney(c.amount), "num"));
+        body.appendChild(tr);
+      });
+      var totalRow = document.createElement("tr");
+      totalRow.className = "tax-report__total-row";
+      totalRow.appendChild(taxCell("Total tax due"));
+      totalRow.appendChild(taxCell(""));
+      totalRow.appendChild(taxCell(money.formatMoney(taxTotal), "num"));
+      body.appendChild(totalRow);
+    }
+  }
+
+  function taxCell(text, cls) {
+    var td = document.createElement("td");
+    if (cls === "num") { td.className = "tax-report__num"; }
+    td.textContent = text;
+    return td;
+  }
+
+  function taxDisplayDate(isoKey) {
+    var parts = isoKey.split("-");
+    if (parts.length !== 3) { return isoKey; }
+    return parts[2] + "-" + parts[1] + "-" + parts[0];
+  }
+
+  function printTaxReport() {
+    renderTaxReport();
+    document.body.classList.add("printing-tax");
+    window.print();
   }
 
   function renderReportRows(container, items, mapItem, emptyMessage) {
@@ -2890,15 +4080,20 @@
     var name = elements.ufName.value.trim();
     var pin = elements.ufPin.value.trim();
     if (!name) { elements.userError.textContent = "Enter a name."; return; }
+    // A new user needs a PIN; editing needs one only if the field was filled in
+    // (blank = keep the current PIN).
     if ((!existing || pin) && !/^[0-9]{4,6}$/.test(pin)) {
       elements.userError.textContent = "PIN must contain 4–6 digits.";
       return;
     }
-    var finalPin = pin || (existing && String(existing.pin));
-    for (var j = 0; j < users.length; j++) {
-      if (users[j].id !== editingUserId && String(users[j].pin) === finalPin) {
-        elements.userError.textContent = "That PIN is already in use.";
-        return;
+    // Duplicate-PIN check only works with readable local PINs (in server mode
+    // PINs are hashed and never in the cache, so we cannot compare them here).
+    if (pin) {
+      for (var j = 0; j < users.length; j++) {
+        if (users[j].id !== editingUserId && users[j].pin != null && String(users[j].pin) === pin) {
+          elements.userError.textContent = "That PIN is already in use.";
+          return;
+        }
       }
     }
     if (existing && existing.id === currentUser.id && currentUser.role === "admin" && !elements.ufActive.checked) {
@@ -2912,10 +4107,14 @@
     var user = {
       id: editingUserId || createId("user"),
       name: name,
-      pin: finalPin,
       role: elements.ufRole.value,
       active: elements.ufActive.checked
     };
+    // Only send a PIN when one was typed. New PIN -> the server re-hashes it;
+    // blank on edit -> the server keeps the existing hash. In local mode, keep
+    // the existing plaintext PIN when editing without a change.
+    if (pin) { user.pin = pin; }
+    else if (existing && existing.pin != null) { user.pin = existing.pin; }
     if (!storage.saveCashier(user)) { elements.userError.textContent = "Could not save the user."; return; }
     closeUserForm();
     renderUsers();
@@ -2931,13 +4130,81 @@
     elements.sfAddress.value = settings.address || "";
     elements.sfCurrencyCode.value = settings.currencyCode || "";
     elements.sfCurrencySymbol.value = settings.currencySymbol || "";
+    syncLocaleSelects(elements.sfCurrency, elements.sfCountry, settings);
     elements.sfReceiptPrefix.value = settings.receiptPrefix || "";
     elements.sfReceiptFooter.value = settings.receiptFooterNote || "Thank you!";
     elements.sfReceiptExtraInfo.value = settings.receiptExtraInfo || "";
     elements.sfReceiptPaper.value = settings.receiptPaperWidth === "58mm" ? "58mm" : "80mm";
+    if (elements.sfTheme) { elements.sfTheme.value = THEMES[settings.theme] ? settings.theme : "warm"; }
     elements.settingsError.textContent = "";
     resetBackupSelection();
     setSettingsLogo(settings.logo || "");
+    refreshTablesSettings();
+    renderTaxSettings();
+    renderLicenseSettings();
+    renderDevices();
+  }
+
+  // Settings > Connect phones & other PCs: show the Wi-Fi link so staff can open
+  // the till from their own phone or another PC. Desktop (server) mode only — in
+  // a plain browser there is no server to share, so the card stays hidden.
+  function renderDevices() {
+    var card = document.getElementById("sf-devices-card");
+    if (!card) { return; }
+    var d = global.GCK.data;
+    var canShare = !!(d && d.isServerMode && d.isServerMode() && d.networkInfo &&
+      global.chopchop && global.chopchop.setPhoneAccess);
+    if (!canShare) { card.hidden = true; return; }
+    card.hidden = false;
+    d.networkInfo().then(applyDevices);
+  }
+
+  function applyDevices(info) {
+    var toggle = document.getElementById("sf-devices-toggle");
+    var status = document.getElementById("sf-devices-status");
+    var linkRow = document.getElementById("sf-devices-link-row");
+    var linkInput = document.getElementById("sf-devices-link");
+    var on = !!(info && info.lanEnabled);
+    if (toggle) { toggle.checked = on; }
+    var url = (on && info && info.address) ? ("http://" + info.address + ":" + global.location.port) : null;
+    if (on && url) {
+      if (status) { status.textContent = "On — other devices on this Wi-Fi can connect."; }
+      if (linkInput) { linkInput.value = url; }
+      if (linkRow) { linkRow.hidden = false; }
+    } else if (on) {
+      if (status) { status.textContent = "On, but no Wi-Fi address was found. Connect the till to Wi-Fi."; }
+      if (linkRow) { linkRow.hidden = true; }
+    } else {
+      if (status) { status.textContent = "Off — only this PC can use the till."; }
+      if (linkRow) { linkRow.hidden = true; }
+    }
+  }
+
+  // Settings > License: show the current status and let a trial user activate a
+  // key they were given after buying (converts the trial to a full license).
+  function renderLicenseSettings() {
+    if (!elements.sfLicenseStatus) { return; }
+    var st = currentLicenseState();
+    var msg;
+    if (st.status === "licensed") {
+      msg = "Licensed";
+      if (st.edition) { msg += " — " + st.edition + (st.lifetime ? " (Lifetime)" : ""); }
+      if (st.licensedTo) { msg += " · " + st.licensedTo; }
+      msg += ". Thank you.";
+    } else if (st.status === "trial") {
+      msg = "Free trial — " + st.daysLeft + (st.daysLeft === 1 ? " day left." : " days left.");
+    } else if (st.status === "expired") {
+      msg = "Trial ended. Enter your Chop Chop POS licence key to keep using the app.";
+    } else if (st.status === "revoked") {
+      msg = "This licence has been revoked. Please contact support.";
+    } else { msg = "No licence on file."; }
+    elements.sfLicenseStatus.textContent = msg;
+    // Show the key entry (activate) unless fully licensed. The Move button stays
+    // hidden until an activation reports the key is bound to another PC.
+    if (elements.sfLicenseRow) { elements.sfLicenseRow.hidden = (st.status === "licensed"); }
+    if (elements.sfLicenseMove) { elements.sfLicenseMove.hidden = true; }
+    if (elements.sfLicenseKey) { elements.sfLicenseKey.value = ""; }
+    showBuyButtons();
   }
 
   function resetBackupSelection() {
@@ -3089,6 +4356,7 @@
       return;
     }
     var oldSettings = storage.getSettings() || {};
+    var sfLocale = localeFieldsFor(currencyCode, elements.sfCountry);
     var settings = {
       businessName: businessName,
       shortName: shortName,
@@ -3097,15 +4365,27 @@
       address: elements.sfAddress.value.trim(),
       currencyCode: currencyCode,
       currencySymbol: currencySymbol,
+      currencyDecimals: sfLocale.currencyDecimals,
+      currencyPosition: sfLocale.currencyPosition,
+      countryCode: sfLocale.countryCode || oldSettings.countryCode || "GM",
       receiptPrefix: receiptPrefix,
       receiptFooterNote: elements.sfReceiptFooter.value.trim(),
       receiptExtraInfo: elements.sfReceiptExtraInfo.value.trim(),
       receiptPaperWidth: elements.sfReceiptPaper.value === "58mm" ? "58mm" : "80mm",
-      dataVersion: oldSettings.dataVersion || 2
+      theme: (elements.sfTheme && THEMES[elements.sfTheme.value]) ? elements.sfTheme.value : "warm",
+      dataVersion: oldSettings.dataVersion || 2,
+      // Preserve flags managed elsewhere (the dine-in toggle, tax config that has
+      // its own controls, first-run marker).
+      serviceMode: oldSettings.serviceMode === "dinein" ? "dinein" : "takeaway",
+      tax: oldSettings.tax,
+      licenseKey: oldSettings.licenseKey,
+      trialStartedAt: oldSettings.trialStartedAt,
+      licenseLastSeen: oldSettings.licenseLastSeen,
+      setupComplete: oldSettings.setupComplete
     };
     if (!storage.saveSettings(settings)) { elements.settingsError.textContent = "Could not save settings."; return; }
     state.settings = settings;
-    money.setCurrencySymbol(settings.currencySymbol);
+    applyCurrency(settings);
     applyBranding();
     renderProducts();
     renderCart();
@@ -3310,6 +4590,7 @@
     elements.payCash.addEventListener("click", function () { selectMethod("cash"); });
     elements.payMomo.addEventListener("click", function () { selectMethod("momo"); });
     elements.checkoutAmount.addEventListener("input", updateChange);
+    elements.checkoutDeliveryFee.addEventListener("input", renderCheckoutTotals);
     elements.checkoutComplete.addEventListener("click", completeCheckout);
     elements.checkoutCancel.addEventListener("click", closeCheckout);
     elements.checkoutClose.addEventListener("click", closeCheckout);
@@ -3325,9 +4606,106 @@
     });
   }
 
+  // Optional delivery fee typed at checkout (0 when blank/invalid). Added to the
+  // total for the sale where it applies; left blank for walk-in/dine-in.
+  function deliveryFee() {
+    var v = Number(elements.checkoutDeliveryFee.value);
+    return (isFinite(v) && v > 0) ? money.roundMoney(v) : 0;
+  }
+
+  // Tax configuration in effect for a sale. Disabled -> no components, so
+  // calculateTax returns a zero charge and the checkout looks exactly as before.
+  function taxSettings() {
+    var s = (state.settings && state.settings.tax) || {};
+    return {
+      enabled: !!s.enabled,
+      inclusive: !!s.inclusive,
+      components: (s.enabled && Array.isArray(s.components)) ? s.components : []
+    };
+  }
+
+  // Tax breakdown for the current cart's goods subtotal (delivery is not taxed).
+  function computeSaleTax(subtotal) {
+    var t = taxSettings();
+    return pricing.calculateTax(subtotal, t.components, t.inclusive);
+  }
+
+  // Trim a rate like 2.5 -> "2.5" and 15 -> "15" for display.
+  function formatRate(rate) {
+    return String(Math.round((Number(rate) || 0) * 100) / 100);
+  }
+
   function currentSaleTotal() {
     var subtotal = pricing.calculateCartSubtotal(state.cart);
-    return pricing.calculateSaleTotal(subtotal, 0);
+    var tax = computeSaleTax(subtotal);
+    // Exclusive tax is added on top; inclusive tax already sits inside subtotal.
+    var goodsAndTax = tax.inclusive ? subtotal : money.roundMoney(subtotal + tax.taxTotal);
+    return money.roundMoney(goodsAndTax + deliveryFee());
+  }
+
+  // Show the items / tax / delivery breakdown whenever tax or a fee applies.
+  function renderCheckoutTotals() {
+    var subtotal = pricing.calculateCartSubtotal(state.cart);
+    var tax = computeSaleTax(subtotal);
+    var fee = deliveryFee();
+    var hasTax = tax.lines.length > 0 && tax.taxTotal > 0;
+    var hasFee = fee > 0;
+    var showBreakdown = hasTax || hasFee;
+
+    elements.checkoutSubtotalRow.hidden = !showBreakdown;
+    elements.checkoutSubtotalLabel.textContent = tax.inclusive ? "Items (excl. tax)" : "Items";
+    // Inclusive: the "Items" line is the net base so base + tax = the shelf price.
+    elements.checkoutSubtotal.textContent = money.formatMoney(tax.inclusive ? tax.base : subtotal);
+
+    var box = elements.checkoutTaxRows;
+    box.innerHTML = "";
+    box.hidden = !hasTax;
+    tax.lines.forEach(function (line) {
+      var row = document.createElement("div");
+      row.className = "checkout__row checkout__row--tax";
+      var label = document.createElement("span");
+      label.textContent = line.name + " (" + formatRate(line.rate) + "%)" + (tax.inclusive ? " incl." : "");
+      var value = document.createElement("span");
+      value.textContent = money.formatMoney(line.amount);
+      row.appendChild(label);
+      row.appendChild(value);
+      box.appendChild(row);
+    });
+
+    elements.checkoutDeliveryRow.hidden = !hasFee;
+    elements.checkoutDeliveryDisplay.textContent = money.formatMoney(fee);
+    elements.checkoutTotal.textContent = money.formatMoney(currentSaleTotal());
+    renderQuickCash();
+    if (checkoutMethod === "cash") { updateChange(); }
+  }
+
+  // Touch-friendly "cash tendered" chips: tap Exact or a note value instead of
+  // typing on a till with no keyboard. Regenerated whenever the total changes.
+  function renderQuickCash() {
+    if (!elements.quickCash) { return; }
+    var total = currentSaleTotal();
+    elements.quickCash.innerHTML = "";
+    if (!(total > 0)) { elements.quickCash.hidden = true; return; }
+    elements.quickCash.hidden = false;
+    var chips = [{ label: "Exact " + money.formatMoney(total), amount: total }];
+    var steps = [5, 10, 20, 50, 100, 200];
+    for (var i = 0; i < steps.length && chips.length < 5; i++) {
+      var up = Math.ceil(total / steps[i]) * steps[i];
+      if (up > total && !chips.some(function (c) { return c.amount === up; })) {
+        chips.push({ label: money.formatMoney(up), amount: up });
+      }
+    }
+    chips.forEach(function (c) {
+      var b = document.createElement("button");
+      b.type = "button";
+      b.className = "cash-chip";
+      b.textContent = c.label;
+      b.addEventListener("click", function () {
+        elements.checkoutAmount.value = money.roundMoney(c.amount);
+        updateChange();
+      });
+      elements.quickCash.appendChild(b);
+    });
   }
 
   function openCheckout() {
@@ -3339,9 +4717,10 @@
     elements.checkoutComplete.disabled = false;
     elements.checkoutAmount.value = "";
     elements.checkoutMomoRef.value = "";
+    elements.checkoutDeliveryFee.value = "";
     setCheckoutError("");
-    elements.checkoutTotal.textContent = money.formatMoney(currentSaleTotal());
     selectMethod("cash");
+    renderCheckoutTotals();
     elements.checkoutModal.hidden = false;
     elements.checkoutAmount.focus();
   }
@@ -3399,17 +4778,23 @@
       return;
     }
 
+    var fee = deliveryFee();
     var total = currentSaleTotal();
     var payment;
 
     if (checkoutMethod === "cash") {
-      // Requires amount received, rejects below total (shared validator).
+      // Requires amount received, rejects below total (shared validator), then
+      // re-checks against the total INCLUDING any delivery fee.
       var check = validation.validateCheckout(state.cart, elements.checkoutAmount.value);
       if (!check.valid) {
         setCheckoutError(check.message);
         return;
       }
       var amountPaid = money.roundMoney(Number(elements.checkoutAmount.value));
+      if (amountPaid < total) {
+        setCheckoutError("Amount received is less than the total (with delivery fee).");
+        return;
+      }
       payment = {
         method: "cash",
         amountPaid: amountPaid,
@@ -3429,19 +4814,32 @@
     isCompleting = true;
     elements.checkoutComplete.disabled = true;
 
+    var saleSubtotal = pricing.calculateCartSubtotal(state.cart);
+    var tax = computeSaleTax(saleSubtotal);
     var sale = {
       id: createId("sale"),
       receiptNumber: storage.generateReceiptNumber(),
       createdAt: new Date().toISOString(),
       cashier: currentUser ? { id: currentUser.id, name: currentUser.name } : null,
       items: JSON.parse(JSON.stringify(state.cart)), // snapshot of names/prices
-      subtotal: pricing.calculateCartSubtotal(state.cart),
+      subtotal: saleSubtotal,
       discount: 0,
+      deliveryFee: fee,
+      // Tax snapshot: what was charged and how, so receipts and the tax report
+      // stay accurate even if the tax settings change later.
+      taxInclusive: tax.inclusive,
+      taxTotal: tax.taxTotal,
+      taxableBase: tax.base,
+      taxLines: tax.lines,
       total: total,
       payment: payment,
       receiptSettings: storage.createReceiptSettingsSnapshot(state.settings),
       status: "completed"
     };
+    // Dine-in: tag the sale with its table so the receipt/history show it.
+    if (isDineIn() && state.activeTableId) {
+      sale.table = { id: state.activeTableId, name: tableName(state.activeTableId) };
+    }
 
     // Stock is only reduced here, inside a completed sale. The gateway runs the
     // local transaction in local mode, or the atomic /api/sales call in server
@@ -3459,9 +4857,18 @@
         return;
       }
       var finalSale = completion.sale || sale;
+      var settledTable = isDineIn() && state.activeTableId;
 
-      // Refresh from storage: cart cleared, inventory stock reduced.
-      state.cart = storage.getCurrentCart();
+      // Dine-in settle: close the table's tab (remove it), free the table, and
+      // return to the tables screen. Takeaway: fall back to the per-device cart.
+      if (settledTable) {
+        state.tableOrders = storage.getTableOrders().filter(function (o) { return o.tableId !== state.activeTableId; });
+        storage.saveTableOrders(state.tableOrders);
+        state.activeTableId = null;
+        state.cart = [];
+      } else {
+        state.cart = storage.getCurrentCart();
+      }
       state.inventoryProducts = storage.getInventoryProducts();
       renderProducts();
       renderCart();
@@ -3469,6 +4876,7 @@
       closeCheckout();
       showReceipt(finalSale);
       showToast("Sale completed. Receipt " + finalSale.receiptNumber + ".");
+      if (settledTable) { showSection("tables"); }
     });
   }
 
@@ -3633,7 +5041,29 @@
 
     var summary = document.createElement("section");
     summary.className = "receipt__summary";
+    // Itemise the total whenever tax or a delivery fee applies, so the receipt
+    // stands up as a tax document.
+    var taxLines = Array.isArray(sale.taxLines) ? sale.taxLines : [];
+    var receiptTaxTotal = Number(sale.taxTotal) || 0;
+    var hasReceiptTax = taxLines.length > 0 && receiptTaxTotal > 0;
+    var hasReceiptFee = sale.deliveryFee && sale.deliveryFee > 0;
+    if (hasReceiptTax || hasReceiptFee) {
+      var itemsLabel = sale.taxInclusive ? "Items (excl. tax)" : "Items";
+      var itemsValue = sale.taxInclusive && typeof sale.taxableBase === "number" ? sale.taxableBase : sale.subtotal;
+      summary.appendChild(receiptLine(itemsLabel, money.formatMoney(itemsValue)));
+      for (var t = 0; t < taxLines.length; t++) {
+        var tl = taxLines[t];
+        var taxLabel = tl.name + " (" + formatRate(tl.rate) + "%)" + (sale.taxInclusive ? " incl." : "");
+        summary.appendChild(receiptLine(taxLabel, money.formatMoney(tl.amount)));
+      }
+      if (hasReceiptFee) {
+        summary.appendChild(receiptLine("Delivery fee", money.formatMoney(sale.deliveryFee)));
+      }
+    }
     summary.appendChild(receiptLine("Total", money.formatMoney(sale.total), "receipt__line--total"));
+    if (hasReceiptTax && sale.taxInclusive) {
+      summary.appendChild(receiptLine("Total includes tax of", money.formatMoney(receiptTaxTotal), "receipt__line--note"));
+    }
     summary.appendChild(receiptLine("Payment method", sale.payment.method === "momo" ? "MoMo" : "Cash"));
 
     if (sale.payment.method === "cash") {
@@ -3736,6 +5166,7 @@
 
   function init() {
     getElements();
+    initLocaleSelectors();
     bindAuthEvents();
     bindPosEvents();
     bindModalEvents();
@@ -3774,13 +5205,32 @@
     renderProducts();
     renderCart();
 
-    // Restore a previous session if one exists, otherwise show the login pad.
+    // Licensing gate: a lapsed trial (with no valid key) blocks the app until a
+    // key is entered. Licensed and in-trial installs fall through to login.
+    touchLicenseSeen();
+    if (currentLicenseState().status === "expired") {
+      showLicenseGate();
+      return;
+    }
+    enterApp();
+  }
+
+  // Reveal the app after setup/licensing: restore a trusted session or show the
+  // login pad, and refresh the trial banner.
+  function enterApp() {
+    // Restore a previous session if one exists. In server mode the session is
+    // only trusted when the server token is still valid (checked at bootstrap);
+    // otherwise fall back to the login pad so the PIN is re-verified server-side.
     currentUser = auth.getCurrentUser();
-    if (currentUser) {
+    var serverMode = global.GCK.data && global.GCK.data.isServerMode();
+    if (currentUser && (!serverMode || global.GCK.data.isAuthenticated())) {
       showPos();
     } else {
+      if (currentUser && serverMode) { storage.clearSession(); currentUser = null; }
       showLogin();
     }
+    renderTrialBanner();
+    resumePendingPurchase();
   }
 
   // Decide local vs server mode and prime the cache before the app renders.

@@ -1,0 +1,32 @@
+{
+  "appId": "com.chopchop.goldcoast",
+  "productName": "Gold Coast Kenkey POS",
+  "asar": false,
+  "directories": { "output": "dist" },
+  "files": [
+    "electron/**",
+    "server/**",
+    "js/**",
+    "css/**",
+    "images/**",
+    "index.html",
+    "!server/data/**",
+    "!**/*.test.js"
+  ],
+  "extraMetadata": { "name": "gold-coast-kenkey-pos" },
+  "win": {
+    "target": [{ "target": "nsis", "arch": ["x64", "ia32"] }],
+    "icon": "build/icon.ico"
+  },
+  "nsis": {
+    "oneClick": false,
+    "perMachine": false,
+    "allowToChangeInstallationDirectory": true,
+    "createDesktopShortcut": true,
+    "createStartMenuShortcut": true,
+    "shortcutName": "Gold Coast Kenkey POS",
+    "installerIcon": "build/icon.ico",
+    "uninstallerIcon": "build/icon.ico",
+    "installerHeaderIcon": "build/icon.ico"
+  }
+}

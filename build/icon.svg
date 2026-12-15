@@ -1,0 +1,27 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" width="512" height="512">
+  <!-- Chop Chop POS app icon (source). Rasterized to build/icon.ico for the
+       Windows installer and desktop shortcut. A covered serving plate (cloche)
+       topped with a chef's toque, with steam rising. Flat, classic styling. -->
+  <defs><clipPath id="round"><rect width="512" height="512" rx="96"/></clipPath></defs>
+  <g clip-path="url(#round)">
+    <rect width="512" height="512" fill="#b5341f"/>
+    <rect x="0" y="392" width="512" height="120" fill="#992817"/>
+    <g fill="none" stroke="#f6ead8" stroke-width="12" stroke-linecap="round" opacity="0.9">
+      <path d="M196 150 q-22 -26 0 -52 q22 -26 0 -52"/>
+      <path d="M256 132 q-24 -28 0 -56 q24 -28 0 -56"/>
+      <path d="M316 150 q-22 -26 0 -52 q22 -26 0 -52"/>
+    </g>
+    <g>
+      <ellipse cx="256" cy="196" rx="34" ry="30" fill="#f6ead8"/>
+      <ellipse cx="224" cy="200" rx="26" ry="24" fill="#f6ead8"/>
+      <ellipse cx="288" cy="200" rx="26" ry="24" fill="#f6ead8"/>
+      <rect x="222" y="206" width="68" height="26" rx="8" fill="#f6ead8"/>
+    </g>
+    <path d="M112 340 a144 132 0 0 1 288 0 Z" fill="#e9e2d6"/>
+    <path d="M168 300 a92 86 0 0 1 92 -78" fill="none" stroke="#ffffff" stroke-width="14" stroke-linecap="round" opacity="0.55"/>
+    <rect x="96" y="336" width="320" height="30" rx="15" fill="#cabfa9"/>
+    <ellipse cx="256" cy="392" rx="196" ry="34" fill="#efe8db"/>
+    <ellipse cx="256" cy="386" rx="196" ry="30" fill="#ffffff"/>
+    <ellipse cx="256" cy="386" rx="150" ry="20" fill="#e6ddcc" opacity="0.7"/>
+  </g>
+</svg>

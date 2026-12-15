@@ -24,6 +24,22 @@
   var serverMode = false;
   var originals = {};
 
+  // Session token from /api/login or /api/setup, sent on the gated endpoints.
+  // Persisted so a reload keeps the session; validated against the server at
+  // startup (a token is in-memory server-side, so it dies on a server restart).
+  var TOKEN_KEY = "gckpos.serverToken";
+  var token = null;
+  var serverAuthed = false;
+  function loadToken() { try { token = global.localStorage.getItem(TOKEN_KEY) || null; } catch (e) { token = null; } }
+  function setToken(t) {
+    token = t || null;
+    try {
+      if (t) { global.localStorage.setItem(TOKEN_KEY, t); }
+      else { global.localStorage.removeItem(TOKEN_KEY); }
+    } catch (e) { /* ignore */ }
+  }
+  function isAuthenticated() { return serverAuthed; }
+
   // Catalogue collections mirrored to the server. saveProduct/saveCashier call
   // these internally, so wrapping these covers those too. Cart/session are
   // intentionally excluded (per-device).
@@ -34,7 +50,9 @@
     { fn: "saveProteins", name: "proteins" },
     { fn: "saveExtras", name: "extras" },
     { fn: "saveInventoryProducts", name: "inventoryProducts" },
-    { fn: "saveCashiers", name: "cashiers" }
+    { fn: "saveCashiers", name: "cashiers" },
+    { fn: "saveTables", name: "tables" },
+    { fn: "saveTableOrders", name: "tableOrders" }
   ];
 
   function isServerMode() { return serverMode; }
@@ -43,7 +61,11 @@
     if (typeof console !== "undefined" && console.warn) { console.warn("[server-sync] " + message); }
   }
 
-  function jsonHeaders() { return { "Content-Type": "application/json" }; }
+  function jsonHeaders() {
+    var h = { "Content-Type": "application/json" };
+    if (token) { h.Authorization = "Bearer " + token; }
+    return h;
+  }
 
   // --- write mirroring -----------------------------------------------------
 
@@ -118,6 +140,61 @@
       .catch(function () { return false; });
   }
 
+  // Authoritative trial/license status from the server (the signed anchor).
+  var licenseInfo = null;
+  function getLicense() { return licenseInfo; }
+  function fetchLicense() {
+    return global.fetch("/api/license")
+      .then(function (res) { return res.ok ? res.json() : null; })
+      .then(function (payload) { licenseInfo = (payload && payload.ok) ? payload.license : null; return licenseInfo; })
+      .catch(function () { return null; });
+  }
+  // Send a key to the server to unlock (converts a trial/expired install to
+  // licensed). Refreshes the cached status on success.
+  function activate(key) {
+    return global.fetch("/api/activate", { method: "POST", headers: jsonHeaders(), body: JSON.stringify({ key: key }) })
+      .then(function (res) { return res.json().catch(function () { return {}; }).then(function (b) { return { res: res, b: b }; }); })
+      .then(function (r) {
+        if (r.res.ok && r.b.ok) { licenseInfo = r.b.license; return { ok: true, license: r.b.license }; }
+        return { ok: false, message: (r.b && r.b.error) || "Invalid license key.", move: !!(r.b && r.b.move), code: r.b && r.b.code };
+      })
+      .catch(function () { return { ok: false, message: "Could not reach the server." }; });
+  }
+  // Start a Mobile Money purchase; resolves with { ok, purchaseId, paymentUrl, amount, currency }.
+  function purchaseStart(details) {
+    return global.fetch("/api/license/purchase/start", { method: "POST", headers: jsonHeaders(), body: JSON.stringify(details || {}) })
+      .then(function (res) { return res.json().catch(function () { return {}; }).then(function (b) { return { res: res, b: b }; }); })
+      .then(function (r) {
+        if (r.res.ok && r.b.ok) { return { ok: true, purchaseId: r.b.purchaseId, paymentUrl: r.b.paymentUrl, amount: r.b.amount, currency: r.b.currency }; }
+        return { ok: false, message: (r.b && r.b.error) || "Could not start the purchase.", code: r.b && r.b.code };
+      })
+      .catch(function () { return { ok: false, message: "Could not reach the server." }; });
+  }
+  // Poll a purchase; on paid the server activates and licenseInfo refreshes.
+  function purchaseStatus(purchaseId) {
+    return global.fetch("/api/license/purchase/status", { method: "POST", headers: jsonHeaders(), body: JSON.stringify({ purchaseId: purchaseId }) })
+      .then(function (res) { return res.json().catch(function () { return {}; }).then(function (b) { return { res: res, b: b }; }); })
+      .then(function (r) {
+        if (r.res.ok && r.b.ok) {
+          if (r.b.license) { licenseInfo = r.b.license; }
+          return { ok: true, status: r.b.status, license: r.b.license || null };
+        }
+        return { ok: false, message: (r.b && r.b.error) || "Could not check payment.", code: r.b && r.b.code };
+      })
+      .catch(function () { return { ok: false, message: "Could not reach the server." }; });
+  }
+
+  // Self-service move of an existing key to THIS PC (frees the old device).
+  function move(key) {
+    return global.fetch("/api/license/move", { method: "POST", headers: jsonHeaders(), body: JSON.stringify({ key: key }) })
+      .then(function (res) { return res.json().catch(function () { return {}; }).then(function (b) { return { res: res, b: b }; }); })
+      .then(function (r) {
+        if (r.res.ok && r.b.ok) { licenseInfo = r.b.license; return { ok: true, license: r.b.license }; }
+        return { ok: false, message: (r.b && r.b.error) || "Could not move the licence.", code: r.b && r.b.code };
+      })
+      .catch(function () { return { ok: false, message: "Could not reach the server." }; });
+  }
+
   /**
    * Decide the mode and prepare the cache. Always resolves (never rejects) so
    * app start-up proceeds even if the server is briefly unreachable.
@@ -128,13 +205,67 @@
       .then(function (health) {
         if (!health || !health.ok) { return { serverMode: false }; }
         serverMode = true;
-        return fetchBootstrap().then(function () {
-          wrapWrites();
-          return { serverMode: true };
+        loadToken();
+        return fetchLicense().then(function () {
+          // A lapsed trial returns 402 for data endpoints; skip the cache fill
+          // (there's nothing to show) and let the app raise the license gate.
+          if (licenseInfo && licenseInfo.status === "expired") {
+            wrapWrites();
+            return { serverMode: true, authenticated: false, license: licenseInfo };
+          }
+          return validateToken().then(function () {
+            return fetchBootstrap().then(function () {
+              wrapWrites();
+              return { serverMode: true, authenticated: serverAuthed, license: licenseInfo };
+            });
+          });
         });
       })
       .catch(function () { serverMode = false; return { serverMode: false }; });
   }
+
+  // Wi-Fi/LAN connection info for the "Connect phones & other PCs" card.
+  // Resolves to null (never rejects) so the UI can degrade gracefully.
+  function networkInfo() {
+    return global.fetch("/api/network")
+      .then(function (res) { return res.ok ? res.json() : null; })
+      .catch(function () { return null; });
+  }
+
+  // Confirm a stored token is still valid server-side (it dies on a server
+  // restart). Clears it if not, so the app falls back to the login screen.
+  function validateToken() {
+    if (!token) { serverAuthed = false; return global.Promise.resolve(false); }
+    return global.fetch("/api/me", { headers: jsonHeaders() })
+      .then(function (res) { serverAuthed = res.ok; if (!res.ok) { setToken(null); } return serverAuthed; })
+      .catch(function () { serverAuthed = false; return false; });
+  }
+
+  // --- authentication ------------------------------------------------------
+
+  function login(pin) {
+    if (!serverMode) { return global.Promise.resolve({ ok: false, message: "Not in server mode." }); }
+    return global.fetch("/api/login", { method: "POST", headers: jsonHeaders(), body: JSON.stringify({ pin: pin }) })
+      .then(function (res) { return res.json().catch(function () { return {}; }).then(function (b) { return { res: res, b: b }; }); })
+      .then(function (r) {
+        if (r.res.ok && r.b.ok) { setToken(r.b.token); serverAuthed = true; return { ok: true, user: r.b.user }; }
+        return { ok: false, message: r.b.error || "Incorrect PIN.", locked: !!r.b.locked };
+      })
+      .catch(function () { return { ok: false, message: "Could not reach the server." }; });
+  }
+
+  // First-run only: create settings + admin + samples on the server, get a token.
+  function setup(payload) {
+    return global.fetch("/api/setup", { method: "POST", headers: jsonHeaders(), body: JSON.stringify(payload) })
+      .then(function (res) { return res.json().catch(function () { return {}; }).then(function (b) { return { res: res, b: b }; }); })
+      .then(function (r) {
+        if (r.res.ok && r.b.ok) { setToken(r.b.token); serverAuthed = true; return { ok: true, user: r.b.user }; }
+        return { ok: false, message: r.b.error || "Setup failed." };
+      })
+      .catch(function () { return { ok: false, message: "Could not reach the server." }; });
+  }
+
+  function logout() { setToken(null); serverAuthed = false; }
 
   /** Pull the latest server snapshot into the local cache (no re-render here). */
   function refresh() {
@@ -192,7 +323,7 @@
 
   /** Server-mode export: download the authoritative backup from the database. */
   function fetchServerBackup() {
-    return global.fetch("/api/backup")
+    return global.fetch("/api/backup", { headers: jsonHeaders() })
       .then(function (res) {
         if (!res.ok) { return { ok: false, message: "Could not download the backup from the server." }; }
         return res.text().then(function (json) { return { ok: true, json: json, filename: backupFilename() }; });
@@ -220,6 +351,17 @@
     bootstrap: bootstrap,
     refresh: refresh,
     isServerMode: isServerMode,
+    isAuthenticated: isAuthenticated,
+    login: login,
+    setup: setup,
+    logout: logout,
+    getLicense: getLicense,
+    refreshLicense: fetchLicense,
+    activate: activate,
+    move: move,
+    purchaseStart: purchaseStart,
+    purchaseStatus: purchaseStatus,
+    networkInfo: networkInfo,
     completeSale: completeSale,
     fetchServerBackup: fetchServerBackup,
     restoreOnServer: restoreOnServer

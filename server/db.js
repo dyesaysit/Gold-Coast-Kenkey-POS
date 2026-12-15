@@ -48,6 +48,23 @@ if (typeof DatabaseSync !== "function") {
   throw new Error("node:sqlite loaded but DatabaseSync is missing; upgrade to Node 22.5+.");
 }
 
+var crypto = require("node:crypto");
+
+// PINs are stored HASHED (scrypt + per-user salt), never in plaintext, so a
+// leaked database file does not reveal them. Format: "<saltHex>:<hashHex>".
+function hashPin(pin) {
+  var salt = crypto.randomBytes(16).toString("hex");
+  var hash = crypto.scryptSync(String(pin), salt, 32).toString("hex");
+  return salt + ":" + hash;
+}
+function verifyPinHash(pin, stored) {
+  if (!stored || String(stored).indexOf(":") === -1) { return false; }
+  var parts = String(stored).split(":");
+  var expected = Buffer.from(parts[1], "hex");
+  var actual = crypto.scryptSync(String(pin), parts[0], 32);
+  return expected.length === actual.length && crypto.timingSafeEqual(expected, actual);
+}
+
 // storage key <-> collection name, matching storage-service.js KEYS exactly.
 var COLLECTIONS = [
   { name: "categories", key: "gckpos.categories" },
@@ -58,7 +75,9 @@ var COLLECTIONS = [
   { name: "inventoryProducts", key: "gckpos.inventoryProducts" },
   { name: "cashiers", key: "gckpos.cashiers" },
   { name: "sales", key: "gckpos.sales" },
-  { name: "settings", key: "gckpos.settings" }
+  { name: "settings", key: "gckpos.settings" },
+  { name: "tables", key: "gckpos.tables" },
+  { name: "tableOrders", key: "gckpos.tableOrders" }
 ];
 var KEYS = {};
 COLLECTIONS.forEach(function (c) { KEYS[c.name] = c.key; });
@@ -87,7 +106,7 @@ var SCHEMA = [
     "id TEXT PRIMARY KEY, name TEXT NOT NULL, display_order INTEGER, active INTEGER)",
 
   "CREATE TABLE IF NOT EXISTS cashiers (" +
-    "id TEXT PRIMARY KEY, name TEXT NOT NULL, pin TEXT, role TEXT, active INTEGER)",
+    "id TEXT PRIMARY KEY, name TEXT NOT NULL, pin_hash TEXT, role TEXT, active INTEGER)",
 
   "CREATE TABLE IF NOT EXISTS proteins (" +
     "id TEXT PRIMARY KEY, name TEXT NOT NULL, additional_price REAL, active INTEGER)",
@@ -123,7 +142,8 @@ var SCHEMA = [
     "cashier_id TEXT REFERENCES cashiers(id), cashier_name TEXT, " +
     "subtotal REAL, discount REAL, total REAL, " +
     "payment_method TEXT, payment_amount_paid REAL, payment_change REAL, payment_reference TEXT, " +
-    "status TEXT, receipt_settings TEXT)",
+    "status TEXT, receipt_settings TEXT, table_id TEXT REFERENCES tables(id), table_name TEXT, delivery_fee REAL, " +
+    "tax_total REAL, tax_inclusive INTEGER, tax_base REAL, tax_breakdown TEXT)",
 
   "CREATE TABLE IF NOT EXISTS sale_items (" +
     "seq INTEGER PRIMARY KEY AUTOINCREMENT, sale_id TEXT REFERENCES sales(id), " +
@@ -131,6 +151,11 @@ var SCHEMA = [
     "unit_price REAL, line_total REAL, track_inventory INTEGER, details TEXT)",
 
   "CREATE TABLE IF NOT EXISTS settings (key TEXT PRIMARY KEY, value TEXT)",
+
+  // Dine-in: tables (config) and their open running tabs (one row per seated
+  // table; the tab items live in doc, a nested snapshot like sale_items).
+  "CREATE TABLE IF NOT EXISTS tables (id TEXT PRIMARY KEY, name TEXT NOT NULL, active INTEGER)",
+  "CREATE TABLE IF NOT EXISTS table_orders (table_id TEXT PRIMARY KEY, doc TEXT NOT NULL)",
 
   "CREATE INDEX IF NOT EXISTS idx_sales_receipt ON sales(receipt_number)",
   "CREATE INDEX IF NOT EXISTS idx_sales_created ON sales(created_at)",
@@ -162,19 +187,38 @@ function open(filePath) {
   var db = new DatabaseSync(filePath, { enableForeignKeyConstraints: false });
   db.exec("PRAGMA journal_mode = WAL");
 
-  // Upgrade guard: an earlier build stored each table as (seq, doc) JSON blobs.
-  // That layout is incompatible with the normalized schema below, so if it is
-  // detected, drop the old tables and rebuild. Data returns via a JSON backup
+  // Upgrade guard: rebuild databases from earlier incompatible layouts — the
+  // original (seq, doc) JSON blobs, or the first normalized schema that stored a
+  // plaintext `pin` column (before PIN hashing). Data returns via a JSON backup
   // restore (the backup format is schema-independent).
   var categoriesInfo = db.prepare("PRAGMA table_info(categories)").all();
-  var isOldSchema = categoriesInfo.some(function (c) { return c.name === "doc"; });
+  var cashiersInfo = db.prepare("PRAGMA table_info(cashiers)").all();
+  var isOldSchema = categoriesInfo.some(function (c) { return c.name === "doc"; }) ||
+    cashiersInfo.some(function (c) { return c.name === "pin"; });
   if (isOldSchema) {
     ["categories", "menu_items", "portions", "proteins", "extras", "inventory_products",
-     "cashiers", "sales", "settings", "menu_item_extras", "portion_proteins", "sale_items"]
+     "cashiers", "sales", "settings", "menu_item_extras", "portion_proteins", "sale_items",
+     "tables", "table_orders"]
       .forEach(function (t) { db.exec("DROP TABLE IF EXISTS " + t); });
   }
 
   SCHEMA.forEach(function (sql) { db.exec(sql); });
+
+  // Additive migration: older sales tables lack the dine-in table columns.
+  var salesCols = db.prepare("PRAGMA table_info(sales)").all().map(function (c) { return c.name; });
+  if (salesCols.indexOf("table_id") === -1) {
+    db.exec("ALTER TABLE sales ADD COLUMN table_id TEXT");
+    db.exec("ALTER TABLE sales ADD COLUMN table_name TEXT");
+  }
+  if (salesCols.indexOf("delivery_fee") === -1) {
+    db.exec("ALTER TABLE sales ADD COLUMN delivery_fee REAL");
+  }
+  if (salesCols.indexOf("tax_total") === -1) {
+    db.exec("ALTER TABLE sales ADD COLUMN tax_total REAL");
+    db.exec("ALTER TABLE sales ADD COLUMN tax_inclusive INTEGER");
+    db.exec("ALTER TABLE sales ADD COLUMN tax_base REAL");
+    db.exec("ALTER TABLE sales ADD COLUMN tax_breakdown TEXT");
+  }
 
   function transaction(work) {
     db.exec("BEGIN");
@@ -190,9 +234,13 @@ function open(filePath) {
     });
   }
 
-  function readCashiers() {
+  // Bootstrap reads (includeSecret=false) never expose the hash; only backup
+  // export (includeSecret=true) includes pinHash so a restore keeps logins.
+  function readCashiers(includeSecret) {
     return db.prepare("SELECT * FROM cashiers ORDER BY rowid").all().map(function (r) {
-      return { id: r.id, name: r.name, pin: r.pin, role: r.role, active: toBool(r.active) };
+      var c = { id: r.id, name: r.name, role: r.role, active: toBool(r.active) };
+      if (includeSecret) { c.pinHash = r.pin_hash; }
+      return c;
     });
   }
 
@@ -278,6 +326,17 @@ function open(filePath) {
     return out;
   }
 
+  function readTables() {
+    return db.prepare("SELECT * FROM tables ORDER BY rowid").all().map(function (r) {
+      return { id: r.id, name: r.name, active: toBool(r.active) };
+    });
+  }
+
+  function readTableOrders() {
+    return db.prepare("SELECT doc FROM table_orders ORDER BY rowid").all()
+      .map(function (r) { return JSON.parse(r.doc); });
+  }
+
   function readSaleItems(saleId) {
     return db.prepare("SELECT details FROM sale_items WHERE sale_id = ? ORDER BY seq").all(saleId)
       .map(function (r) { return JSON.parse(r.details); });
@@ -301,6 +360,14 @@ function open(filePath) {
     }
     if (r.receipt_settings !== null) { sale.receiptSettings = JSON.parse(r.receipt_settings); }
     if (r.status !== null) { sale.status = r.status; }
+    if (r.table_id !== null || r.table_name !== null) { sale.table = { id: r.table_id, name: r.table_name }; }
+    if (r.delivery_fee !== null) { sale.deliveryFee = r.delivery_fee; }
+    if (r.tax_total !== null) { sale.taxTotal = r.tax_total; }
+    if (r.tax_inclusive !== null) { sale.taxInclusive = r.tax_inclusive === 1; }
+    if (r.tax_base !== null) { sale.taxableBase = r.tax_base; }
+    if (r.tax_breakdown !== null) {
+      try { sale.taxLines = JSON.parse(r.tax_breakdown); } catch (e) { sale.taxLines = []; }
+    }
     return sale;
   }
 
@@ -316,9 +383,20 @@ function open(filePath) {
     (items || []).forEach(function (c) { ins.run(c.id, c.name, orNull(c.displayOrder), to01(c.active)); });
   }
   function fillCashiers(items) {
+    // Preserve existing hashes so a save that omits PINs (the client cache never
+    // holds them) does not wipe them. A plaintext `pin` is hashed; a `pinHash`
+    // (from a server backup) is kept verbatim.
+    var existing = {};
+    db.prepare("SELECT id, pin_hash FROM cashiers").all().forEach(function (r) { existing[r.id] = r.pin_hash; });
     db.exec("DELETE FROM cashiers");
-    var ins = db.prepare("INSERT INTO cashiers (id, name, pin, role, active) VALUES (?, ?, ?, ?, ?)");
-    (items || []).forEach(function (c) { ins.run(c.id, c.name, orNull(c.pin), orNull(c.role), to01(c.active)); });
+    var ins = db.prepare("INSERT INTO cashiers (id, name, pin_hash, role, active) VALUES (?, ?, ?, ?, ?)");
+    (items || []).forEach(function (c) {
+      var pinHash;
+      if (c.pin !== undefined && c.pin !== null && c.pin !== "") { pinHash = hashPin(c.pin); }
+      else if (c.pinHash) { pinHash = c.pinHash; }
+      else { pinHash = existing[c.id] || null; }
+      ins.run(c.id, c.name, pinHash, orNull(c.role), to01(c.active));
+    });
   }
   function fillProteins(items) {
     db.exec("DELETE FROM proteins");
@@ -368,11 +446,22 @@ function open(filePath) {
     var ins = db.prepare("INSERT INTO settings (key, value) VALUES (?, ?)");
     Object.keys(obj).forEach(function (key) { ins.run(key, JSON.stringify(obj[key])); });
   }
+  function fillTables(items) {
+    db.exec("DELETE FROM tables");
+    var ins = db.prepare("INSERT INTO tables (id, name, active) VALUES (?, ?, ?)");
+    (items || []).forEach(function (t) { ins.run(t.id, t.name, to01(t.active)); });
+  }
+  function fillTableOrders(items) {
+    db.exec("DELETE FROM table_orders");
+    var ins = db.prepare("INSERT OR REPLACE INTO table_orders (table_id, doc) VALUES (?, ?)");
+    (items || []).forEach(function (o) { ins.run(o.tableId, JSON.stringify(o)); });
+  }
 
   function insertSaleRow(sale) {
     var cashier = sale.cashier || null;
     var payment = sale.payment || null;
-    db.prepare("INSERT INTO sales (id, receipt_number, created_at, cashier_id, cashier_name, subtotal, discount, total, payment_method, payment_amount_paid, payment_change, payment_reference, status, receipt_settings) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)")
+    var table = sale.table || null;
+    db.prepare("INSERT INTO sales (id, receipt_number, created_at, cashier_id, cashier_name, subtotal, discount, total, payment_method, payment_amount_paid, payment_change, payment_reference, status, receipt_settings, table_id, table_name, delivery_fee, tax_total, tax_inclusive, tax_base, tax_breakdown) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)")
       .run(
         orNull(sale.id), orNull(sale.receiptNumber), orNull(sale.createdAt),
         cashier ? orNull(cashier.id) : null, cashier ? orNull(cashier.name) : null,
@@ -380,7 +469,13 @@ function open(filePath) {
         payment ? orNull(payment.method) : null, payment ? orNull(payment.amountPaid) : null,
         payment ? orNull(payment.change) : null, payment ? optField(payment, "reference") : null,
         optField(sale, "status"),
-        has(sale, "receiptSettings") && sale.receiptSettings ? JSON.stringify(sale.receiptSettings) : null
+        has(sale, "receiptSettings") && sale.receiptSettings ? JSON.stringify(sale.receiptSettings) : null,
+        table ? orNull(table.id) : null, table ? orNull(table.name) : null,
+        optField(sale, "deliveryFee"),
+        optField(sale, "taxTotal"),
+        has(sale, "taxInclusive") ? to01(sale.taxInclusive) : null,
+        optField(sale, "taxableBase"),
+        has(sale, "taxLines") && sale.taxLines ? JSON.stringify(sale.taxLines) : null
       );
     var insItem = db.prepare("INSERT INTO sale_items (sale_id, product_id, product_name, item_type, quantity, unit_price, line_total, track_inventory, details) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)");
     (sale.items || []).forEach(function (item) {
@@ -409,6 +504,8 @@ function open(filePath) {
       case "cashiers": return readCashiers();
       case "sales": return readSales();
       case "settings": return readSettings();
+      case "tables": return readTables();
+      case "tableOrders": return readTableOrders();
       default: return null;
     }
   }
@@ -421,6 +518,20 @@ function open(filePath) {
 
   function getSettings() { return readSettings(); }
   function getSales() { return readSales(); }
+
+  function anyCashier() { return db.prepare("SELECT COUNT(*) AS n FROM cashiers").get().n > 0; }
+
+  // Verify a PIN against active users' stored hashes. Returns the session-safe
+  // user (id, name, role) on success, or null. Used by /api/login server-side.
+  function verifyLogin(pin) {
+    var rows = db.prepare("SELECT id, name, role, active, pin_hash FROM cashiers").all();
+    for (var i = 0; i < rows.length; i++) {
+      if (rows[i].active && verifyPinHash(pin, rows[i].pin_hash)) {
+        return { id: rows[i].id, name: rows[i].name, role: rows[i].role };
+      }
+    }
+    return null;
+  }
 
   function isEmpty() {
     var tables = ["categories", "cashiers", "proteins", "extras", "menu_items", "portions", "inventory_products", "sales", "settings"];
@@ -441,6 +552,8 @@ function open(filePath) {
       case "extras": fillExtras(value); break;
       case "inventoryProducts": fillInventoryProducts(value); break;
       case "cashiers": fillCashiers(value); break;
+      case "tables": fillTables(value); break;
+      case "tableOrders": fillTableOrders(value); break;
       case "sales": fillSales(value); break;
       case "settings": writeSettings(value); break;
       default: throw new Error("Unknown collection: " + name);
@@ -497,6 +610,18 @@ function open(filePath) {
     });
   }
 
+  // First-run setup: create settings + admin + sample catalogue in ONE
+  // transaction, so a failure never leaves a half-created "already set up" state.
+  function setupFirstRun(payload) {
+    return transaction(function () {
+      writeSettings(payload.settings || {});
+      fillCashiers([payload.admin]);
+      fillCategories(Array.isArray(payload.categories) ? payload.categories : []);
+      fillInventoryProducts(Array.isArray(payload.products) ? payload.products : []);
+      return true;
+    });
+  }
+
   // --- seeding -----------------------------------------------------------
 
   function seedIfEmpty(seed) {
@@ -521,6 +646,11 @@ function open(filePath) {
     var data = getAll();
     var settings = data[KEYS.settings] || {};
     data[KEYS.settings] = settings;
+    // Include the PIN hashes in a backup so a restore keeps logins working
+    // (bootstrap never exposes them).
+    data[KEYS.cashiers] = readCashiers(true);
+    // Open tabs are transient (like the cart); tables config is kept.
+    delete data[KEYS.tableOrders];
     return {
       backupFormat: BACKUP_FORMAT_NAME,
       backupFormatVersion: BACKUP_FORMAT_VERSION,
@@ -554,6 +684,13 @@ function open(filePath) {
     if (!validateBackupData(backup.data)) {
       return { ok: false, code: "wrong-schema", message: "The backup is missing required POS data." };
     }
+    // A backup carries menu/users/sales/settings. The dine-in floor config
+    // (serviceMode + tables) belongs to THIS venue, so an already-configured
+    // venue keeps its own — restoring a takeaway backup won't wipe its tables.
+    // A fresh venue (no tables) takes the backup's config instead.
+    var currentTables = readTables();
+    var currentMode = (readSettings() || {}).serviceMode || "takeaway";
+    var keepVenueConfig = currentTables.length > 0;
     try {
       transaction(function () {
         fillCategories(backup.data[KEYS.categories]);
@@ -564,7 +701,14 @@ function open(filePath) {
         fillPortions(backup.data[KEYS.portions]);
         fillInventoryProducts(backup.data[KEYS.inventoryProducts]);
         fillSales(backup.data[KEYS.sales]);
-        writeSettings(backup.data[KEYS.settings]);
+        var settingsToWrite = backup.data[KEYS.settings] || {};
+        if (keepVenueConfig) {
+          settingsToWrite = Object.assign({}, settingsToWrite, { serviceMode: currentMode });
+        }
+        writeSettings(settingsToWrite);
+        fillTables(keepVenueConfig ? currentTables
+          : (Array.isArray(backup.data[KEYS.tables]) ? backup.data[KEYS.tables] : []));
+        fillTableOrders([]);
         return true;
       });
       return { ok: true };
@@ -582,6 +726,8 @@ function open(filePath) {
     COLLECTIONS: COLLECTIONS,
     getCollection: getCollection,
     getAll: getAll,
+    verifyLogin: verifyLogin,
+    anyCashier: anyCashier,
     getSettings: getSettings,
     getSales: getSales,
     isEmpty: isEmpty,
@@ -590,6 +736,7 @@ function open(filePath) {
     saveSettings: saveSettings,
     generateReceiptNumber: generateReceiptNumber,
     completeSale: completeSale,
+    setupFirstRun: setupFirstRun,
     seedIfEmpty: seedIfEmpty,
     exportBackup: exportBackup,
     importBackup: importBackup,
